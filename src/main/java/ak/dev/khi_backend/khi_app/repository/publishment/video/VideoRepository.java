@@ -236,7 +236,7 @@ public interface VideoRepository extends JpaRepository<Video, Long> {
      *   (add functional indexes on lower(tag) / lower(keyword) for further gains)
      */
     @Query("""
-        SELECT DISTINCT v.id FROM Video v
+        SELECT v.id FROM Video v
         LEFT JOIN v.tagsCkb     tckb
         LEFT JOIN v.tagsKmr     tkmr
         LEFT JOIN v.keywordsCkb kckb
@@ -251,7 +251,11 @@ public interface VideoRepository extends JpaRepository<Video, Long> {
            OR lower(tkmr)                     LIKE lower(concat('%', :q, '%'))
            OR lower(kckb)                     LIKE lower(concat('%', :q, '%'))
            OR lower(kkmr)                     LIKE lower(concat('%', :q, '%'))
-        ORDER BY v.id DESC
+        GROUP BY v.id
+        ORDER BY min(CASE WHEN lower(v.ckbContent.title) LIKE lower(concat('%', :q, '%'))
+                            OR lower(v.kmrContent.title) LIKE lower(concat('%', :q, '%'))
+                          THEN 0 ELSE 1 END),
+                 v.id DESC
         """)
     Page<Long> findIdsByGlobalSearch(@Param("q") String q, Pageable pageable);
 

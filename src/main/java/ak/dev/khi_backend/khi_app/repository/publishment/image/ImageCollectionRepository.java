@@ -92,7 +92,7 @@ public interface ImageCollectionRepository extends JpaRepository<ImageCollection
      *   tags (CKB + KMR), keywords (CKB + KMR), topic names.
      */
     @Query("""
-        SELECT DISTINCT ic.id FROM ImageCollection ic
+        SELECT ic.id FROM ImageCollection ic
         LEFT JOIN ic.tagsCkb     tckb
         LEFT JOIN ic.tagsKmr     tkmr
         LEFT JOIN ic.keywordsCkb kckb
@@ -112,7 +112,11 @@ public interface ImageCollectionRepository extends JpaRepository<ImageCollection
            OR lower(kkmr)                      LIKE lower(concat('%', :q, '%'))
            OR lower(tp.nameCkb)                LIKE lower(concat('%', :q, '%'))
            OR lower(tp.nameKmr)                LIKE lower(concat('%', :q, '%'))
-        ORDER BY ic.createdAt DESC, ic.publishmentDate DESC
+        GROUP BY ic.id
+        ORDER BY min(CASE WHEN lower(ic.ckbContent.title) LIKE lower(concat('%', :q, '%'))
+                            OR lower(ic.kmrContent.title) LIKE lower(concat('%', :q, '%'))
+                          THEN 0 ELSE 1 END),
+                 max(ic.createdAt) DESC, max(ic.publishmentDate) DESC
         """)
     Page<Long> findIdsByGlobalSearch(@Param("q") String q, Pageable pageable);
 

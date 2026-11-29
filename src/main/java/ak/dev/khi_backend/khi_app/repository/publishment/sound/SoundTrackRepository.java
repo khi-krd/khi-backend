@@ -154,7 +154,10 @@ public interface SoundTrackRepository extends JpaRepository<SoundTrack, Long> {
            OR lower(tp.nameCkb)               LIKE lower(concat('%', :q, '%'))
            OR lower(tp.nameKmr)               LIKE lower(concat('%', :q, '%'))
         GROUP BY s.id
-        ORDER BY max(s.createdAt) DESC
+        ORDER BY min(CASE WHEN lower(s.ckbContent.title) LIKE lower(concat('%', :q, '%'))
+                            OR lower(s.kmrContent.title) LIKE lower(concat('%', :q, '%'))
+                          THEN 0 ELSE 1 END),
+                 max(s.createdAt) DESC
         """)
     Page<Long> findIdsByGlobalSearch(
             @Param("q") String q,

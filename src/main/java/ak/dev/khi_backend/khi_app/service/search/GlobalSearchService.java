@@ -22,11 +22,15 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.function.Function;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
 /**
@@ -53,6 +57,13 @@ import java.util.stream.Collectors;
  *  Result: for a page of 10 items per type × 6 types = 12 fast queries
  *  (2 per type), regardless of how many tags/keywords each item has.
  *
+ *  The six sections run in PARALLEL on a small dedicated pool — each
+ *  repository call takes its own short read transaction on its own
+ *  connection, so type=ALL waits for the slowest section instead of the
+ *  sum of all six. The service itself holds no surrounding transaction:
+ *  a shared one would pin every query to a single connection and force
+ *  the sections back to sequential.
+ *
  * ─── type filter ──────────────────────────────────────────────────────────────
  *
  *  type = ALL       → all 6 sections populated (default)
@@ -66,8 +77,16 @@ import java.util.stream.Collectors;
 @Slf4j
 @Service
 @RequiredArgsConstructor
-@Transactional(readOnly = true)
 public class GlobalSearchService {
+
+    /** Six concurrent sections at most; daemon threads, shared app-wide. */
+    private static final ExecutorService SEARCH_POOL = Executors.newFixedThreadPool(
+            6,
+            runnable -> {
+                Thread thread = new Thread(runnable, "global-search");
+                thread.setDaemon(true);
+                return thread;
+            });
 
     private final ProjectRepository         projectRepo;
     private final NewsRepository            newsRepo;
@@ -102,14 +121,38 @@ public class GlobalSearchService {
                 .size(size)
                 .type(typeUpper);
 
-        if (searchesType(typeUpper, "PROJECT"))    builder.projects(searchProjects(query, pageable));
-        if (searchesType(typeUpper, "NEWS"))       builder.news(searchNews(query, pageable));
-        if (searchesType(typeUpper, "VIDEO"))      builder.videos(searchVideos(query, pageable));
-        if (searchesType(typeUpper, "WRITING"))    builder.writings(searchWritings(query, pageable));
-        if (searchesType(typeUpper, "SOUNDTRACK")) builder.soundTracks(searchSoundTracks(query, pageable));
-        if (searchesType(typeUpper, "IMAGE"))      builder.imageCollections(searchImageCollections(query, pageable));
+        Map<String, CompletableFuture<SearchSection>> sections = new LinkedHashMap<>();
+        if (searchesType(typeUpper, "PROJECT"))    sections.put("projects",        run(() -> searchProjects(query, pageable)));
+        if (searchesType(typeUpper, "NEWS"))       sections.put("news",            run(() -> searchNews(query, pageable)));
+        if (searchesType(typeUpper, "VIDEO"))      sections.put("videos",          run(() -> searchVideos(query, pageable)));
+        if (searchesType(typeUpper, "WRITING"))    sections.put("writings",        run(() -> searchWritings(query, pageable)));
+        if (searchesType(typeUpper, "SOUNDTRACK")) sections.put("soundTracks",     run(() -> searchSoundTracks(query, pageable)));
+        if (searchesType(typeUpper, "IMAGE"))      sections.put("imageCollections", run(() -> searchImageCollections(query, pageable)));
+
+        if (sections.containsKey("projects"))        builder.projects(await(sections.get("projects")));
+        if (sections.containsKey("news"))            builder.news(await(sections.get("news")));
+        if (sections.containsKey("videos"))          builder.videos(await(sections.get("videos")));
+        if (sections.containsKey("writings"))        builder.writings(await(sections.get("writings")));
+        if (sections.containsKey("soundTracks"))     builder.soundTracks(await(sections.get("soundTracks")));
+        if (sections.containsKey("imageCollections")) builder.imageCollections(await(sections.get("imageCollections")));
 
         return builder.build();
+    }
+
+    /** Off-loads one section onto the search pool. */
+    private CompletableFuture<SearchSection> run(Supplier<SearchSection> section) {
+        return CompletableFuture.supplyAsync(section, SEARCH_POOL);
+    }
+
+    private SearchSection await(CompletableFuture<SearchSection> future) {
+        try {
+            return future.get();
+        } catch (Exception e) {
+            // One broken section must not blank the others — mirror the
+            // caller-side fanout resilience at the service level too.
+            log.warn("GlobalSearch | section failed: {}", e.getMessage());
+            return null;
+        }
     }
 
     // ─────────────────────────────────────────────────────────────────────────

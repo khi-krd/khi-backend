@@ -131,7 +131,7 @@ public interface NewsRepository extends JpaRepository<News, Long> {
      * Returns DISTINCT IDs: manual sortOrder first, newest as tiebreak.
      */
     @Query("""
-        SELECT DISTINCT n.id FROM News n
+        SELECT n.id FROM News n
         LEFT JOIN n.tagsCkb     tckb
         LEFT JOIN n.tagsKmr     tkmr
         LEFT JOIN n.keywordsCkb kckb
@@ -144,8 +144,12 @@ public interface NewsRepository extends JpaRepository<News, Long> {
            OR lower(tkmr)                     LIKE lower(concat('%', :q, '%'))
            OR lower(kckb)                     LIKE lower(concat('%', :q, '%'))
            OR lower(kkmr)                     LIKE lower(concat('%', :q, '%'))
-        ORDER BY COALESCE(n.sortOrder, 2147483647) ASC,
-                 n.createdAt DESC, n.datePublished DESC
+        GROUP BY n.id
+        ORDER BY min(CASE WHEN lower(n.ckbContent.title) LIKE lower(concat('%', :q, '%'))
+                            OR lower(n.kmrContent.title) LIKE lower(concat('%', :q, '%'))
+                          THEN 0 ELSE 1 END),
+                 COALESCE(max(n.sortOrder), 2147483647) ASC,
+                 max(n.createdAt) DESC, max(n.datePublished) DESC
         """)
     Page<Long> findIdsByGlobalSearch(@Param("q") String q, Pageable pageable);
 

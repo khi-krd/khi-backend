@@ -50,7 +50,7 @@ public interface ProjectRepository extends JpaRepository<Project, Long> {
     Page<Long> findIdsByKeyword(@Param("keyword") String keyword, Pageable pageable);
 
     @Query("""
-        SELECT DISTINCT p.id FROM Project p
+        SELECT p.id FROM Project p
         LEFT JOIN p.tagsCkb     tckb
         LEFT JOIN p.tagsKmr     tkmr
         LEFT JOIN p.keywordsCkb kckb
@@ -63,7 +63,11 @@ public interface ProjectRepository extends JpaRepository<Project, Long> {
            OR lower(tkmr.name)                LIKE lower(concat('%', :q, '%'))
            OR lower(kckb.name)                LIKE lower(concat('%', :q, '%'))
            OR lower(kkmr.name)                LIKE lower(concat('%', :q, '%'))
-        ORDER BY COALESCE(p.sortOrder, 2147483647) ASC, p.id DESC
+        GROUP BY p.id
+        ORDER BY min(CASE WHEN lower(p.ckbContent.title) LIKE lower(concat('%', :q, '%'))
+                            OR lower(p.kmrContent.title) LIKE lower(concat('%', :q, '%'))
+                          THEN 0 ELSE 1 END),
+                 COALESCE(max(p.sortOrder), 2147483647) ASC, p.id DESC
         """)
     Page<Long> findIdsByGlobalSearch(@Param("q") String q, Pageable pageable);
 

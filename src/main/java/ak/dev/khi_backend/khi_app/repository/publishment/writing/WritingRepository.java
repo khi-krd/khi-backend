@@ -335,7 +335,7 @@ public interface WritingRepository extends JpaRepository<Writing, Long> {
      *   (add functional indexes on lower(tag) / lower(keyword) for further gains)
      */
     @Query("""
-        SELECT DISTINCT w.id FROM Writing w
+        SELECT w.id FROM Writing w
         LEFT JOIN w.tagsCkb     tckb
         LEFT JOIN w.tagsKmr     tkmr
         LEFT JOIN w.keywordsCkb kckb
@@ -353,7 +353,11 @@ public interface WritingRepository extends JpaRepository<Writing, Long> {
            OR lower(tkmr)                     LIKE lower(concat('%', :q, '%'))
            OR lower(kckb)                     LIKE lower(concat('%', :q, '%'))
            OR lower(kkmr)                     LIKE lower(concat('%', :q, '%'))
-        ORDER BY w.id DESC
+        GROUP BY w.id
+        ORDER BY min(CASE WHEN lower(w.ckbContent.title) LIKE lower(concat('%', :q, '%'))
+                            OR lower(w.kmrContent.title) LIKE lower(concat('%', :q, '%'))
+                          THEN 0 ELSE 1 END),
+                 w.id DESC
         """)
     Page<Long> findIdsByGlobalSearch(@Param("q") String q, Pageable pageable);
 
