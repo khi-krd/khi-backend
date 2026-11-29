@@ -136,23 +136,19 @@ public interface SoundTrackRepository extends JpaRepository<SoundTrack, Long> {
      */
     @Query("""
         SELECT s.id FROM SoundTrack s
-        LEFT JOIN s.tagsCkb     tckb
-        LEFT JOIN s.tagsKmr     tkmr
-        LEFT JOIN s.keywordsCkb kckb
-        LEFT JOIN s.keywordsKmr kkmr
-        LEFT JOIN s.topics      tp
         WHERE lower(s.ckbContent.title)       LIKE lower(concat('%', :q, '%'))
            OR lower(s.kmrContent.title)       LIKE lower(concat('%', :q, '%'))
            OR lower(s.ckbContent.description) LIKE lower(concat('%', :q, '%'))
            OR lower(s.kmrContent.description) LIKE lower(concat('%', :q, '%'))
            OR lower(s.albumName)              LIKE lower(concat('%', :q, '%'))
            OR lower(s.terms)                  LIKE lower(concat('%', :q, '%'))
-           OR lower(tckb)                     LIKE lower(concat('%', :q, '%'))
-           OR lower(tkmr)                     LIKE lower(concat('%', :q, '%'))
-           OR lower(kckb)                     LIKE lower(concat('%', :q, '%'))
-           OR lower(kkmr)                     LIKE lower(concat('%', :q, '%'))
-           OR lower(tp.nameCkb)               LIKE lower(concat('%', :q, '%'))
-           OR lower(tp.nameKmr)               LIKE lower(concat('%', :q, '%'))
+           OR s.id IN (SELECT x.id FROM SoundTrack x JOIN x.tagsCkb t WHERE lower(t) LIKE lower(concat('%', :q, '%')))
+           OR s.id IN (SELECT x.id FROM SoundTrack x JOIN x.tagsKmr t WHERE lower(t) LIKE lower(concat('%', :q, '%')))
+           OR s.id IN (SELECT x.id FROM SoundTrack x JOIN x.keywordsCkb k WHERE lower(k) LIKE lower(concat('%', :q, '%')))
+           OR s.id IN (SELECT x.id FROM SoundTrack x JOIN x.keywordsKmr k WHERE lower(k) LIKE lower(concat('%', :q, '%')))
+           OR s.id IN (SELECT x.id FROM SoundTrack x JOIN x.topics tp
+                       WHERE lower(tp.nameCkb) LIKE lower(concat('%', :q, '%'))
+                          OR lower(tp.nameKmr) LIKE lower(concat('%', :q, '%')))
         GROUP BY s.id
         ORDER BY min(CASE WHEN lower(s.ckbContent.title) LIKE lower(concat('%', :q, '%'))
                             OR lower(s.kmrContent.title) LIKE lower(concat('%', :q, '%'))

@@ -237,20 +237,16 @@ public interface VideoRepository extends JpaRepository<Video, Long> {
      */
     @Query("""
         SELECT v.id FROM Video v
-        LEFT JOIN v.tagsCkb     tckb
-        LEFT JOIN v.tagsKmr     tkmr
-        LEFT JOIN v.keywordsCkb kckb
-        LEFT JOIN v.keywordsKmr kkmr
         WHERE lower(v.ckbContent.title)       LIKE lower(concat('%', :q, '%'))
            OR lower(v.kmrContent.title)       LIKE lower(concat('%', :q, '%'))
            OR lower(v.ckbContent.description) LIKE lower(concat('%', :q, '%'))
            OR lower(v.kmrContent.description) LIKE lower(concat('%', :q, '%'))
            OR lower(v.ckbContent.director)    LIKE lower(concat('%', :q, '%'))
            OR lower(v.kmrContent.director)    LIKE lower(concat('%', :q, '%'))
-           OR lower(tckb)                     LIKE lower(concat('%', :q, '%'))
-           OR lower(tkmr)                     LIKE lower(concat('%', :q, '%'))
-           OR lower(kckb)                     LIKE lower(concat('%', :q, '%'))
-           OR lower(kkmr)                     LIKE lower(concat('%', :q, '%'))
+           OR v.id IN (SELECT x.id FROM Video x JOIN x.tagsCkb t WHERE lower(t) LIKE lower(concat('%', :q, '%')))
+           OR v.id IN (SELECT x.id FROM Video x JOIN x.tagsKmr t WHERE lower(t) LIKE lower(concat('%', :q, '%')))
+           OR v.id IN (SELECT x.id FROM Video x JOIN x.keywordsCkb k WHERE lower(k) LIKE lower(concat('%', :q, '%')))
+           OR v.id IN (SELECT x.id FROM Video x JOIN x.keywordsKmr k WHERE lower(k) LIKE lower(concat('%', :q, '%')))
         GROUP BY v.id
         ORDER BY min(CASE WHEN lower(v.ckbContent.title) LIKE lower(concat('%', :q, '%'))
                             OR lower(v.kmrContent.title) LIKE lower(concat('%', :q, '%'))

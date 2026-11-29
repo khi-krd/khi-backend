@@ -336,23 +336,19 @@ public interface WritingRepository extends JpaRepository<Writing, Long> {
      */
     @Query("""
         SELECT w.id FROM Writing w
-        LEFT JOIN w.tagsCkb     tckb
-        LEFT JOIN w.tagsKmr     tkmr
-        LEFT JOIN w.keywordsCkb kckb
-        LEFT JOIN w.keywordsKmr kkmr
-        LEFT JOIN w.persons     p
         WHERE lower(w.ckbContent.title)       LIKE lower(concat('%', :q, '%'))
            OR lower(w.kmrContent.title)       LIKE lower(concat('%', :q, '%'))
            OR lower(w.ckbContent.description) LIKE lower(concat('%', :q, '%'))
            OR lower(w.kmrContent.description) LIKE lower(concat('%', :q, '%'))
-           OR lower(p.nameCkb)               LIKE lower(concat('%', :q, '%'))
-           OR lower(p.nameKmr)               LIKE lower(concat('%', :q, '%'))
-           OR lower(p.nicknameCkb)           LIKE lower(concat('%', :q, '%'))
-           OR lower(p.nicknameKmr)           LIKE lower(concat('%', :q, '%'))
-           OR lower(tckb)                     LIKE lower(concat('%', :q, '%'))
-           OR lower(tkmr)                     LIKE lower(concat('%', :q, '%'))
-           OR lower(kckb)                     LIKE lower(concat('%', :q, '%'))
-           OR lower(kkmr)                     LIKE lower(concat('%', :q, '%'))
+           OR w.id IN (SELECT x.id FROM Writing x JOIN x.persons p
+                       WHERE lower(p.nameCkb)     LIKE lower(concat('%', :q, '%'))
+                          OR lower(p.nameKmr)     LIKE lower(concat('%', :q, '%'))
+                          OR lower(p.nicknameCkb) LIKE lower(concat('%', :q, '%'))
+                          OR lower(p.nicknameKmr) LIKE lower(concat('%', :q, '%')))
+           OR w.id IN (SELECT x.id FROM Writing x JOIN x.tagsCkb t WHERE lower(t) LIKE lower(concat('%', :q, '%')))
+           OR w.id IN (SELECT x.id FROM Writing x JOIN x.tagsKmr t WHERE lower(t) LIKE lower(concat('%', :q, '%')))
+           OR w.id IN (SELECT x.id FROM Writing x JOIN x.keywordsCkb k WHERE lower(k) LIKE lower(concat('%', :q, '%')))
+           OR w.id IN (SELECT x.id FROM Writing x JOIN x.keywordsKmr k WHERE lower(k) LIKE lower(concat('%', :q, '%')))
         GROUP BY w.id
         ORDER BY min(CASE WHEN lower(w.ckbContent.title) LIKE lower(concat('%', :q, '%'))
                             OR lower(w.kmrContent.title) LIKE lower(concat('%', :q, '%'))

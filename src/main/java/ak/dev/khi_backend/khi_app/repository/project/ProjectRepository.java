@@ -51,18 +51,14 @@ public interface ProjectRepository extends JpaRepository<Project, Long> {
 
     @Query("""
         SELECT p.id FROM Project p
-        LEFT JOIN p.tagsCkb     tckb
-        LEFT JOIN p.tagsKmr     tkmr
-        LEFT JOIN p.keywordsCkb kckb
-        LEFT JOIN p.keywordsKmr kkmr
         WHERE lower(p.ckbContent.title)       LIKE lower(concat('%', :q, '%'))
            OR lower(p.kmrContent.title)       LIKE lower(concat('%', :q, '%'))
            OR lower(p.ckbContent.description) LIKE lower(concat('%', :q, '%'))
            OR lower(p.kmrContent.description) LIKE lower(concat('%', :q, '%'))
-           OR lower(tckb.name)                LIKE lower(concat('%', :q, '%'))
-           OR lower(tkmr.name)                LIKE lower(concat('%', :q, '%'))
-           OR lower(kckb.name)                LIKE lower(concat('%', :q, '%'))
-           OR lower(kkmr.name)                LIKE lower(concat('%', :q, '%'))
+           OR p.id IN (SELECT x.id FROM Project x JOIN x.tagsCkb t WHERE lower(t.name) LIKE lower(concat('%', :q, '%')))
+           OR p.id IN (SELECT x.id FROM Project x JOIN x.tagsKmr t WHERE lower(t.name) LIKE lower(concat('%', :q, '%')))
+           OR p.id IN (SELECT x.id FROM Project x JOIN x.keywordsCkb k WHERE lower(k.name) LIKE lower(concat('%', :q, '%')))
+           OR p.id IN (SELECT x.id FROM Project x JOIN x.keywordsKmr k WHERE lower(k.name) LIKE lower(concat('%', :q, '%')))
         GROUP BY p.id
         ORDER BY min(CASE WHEN lower(p.ckbContent.title) LIKE lower(concat('%', :q, '%'))
                             OR lower(p.kmrContent.title) LIKE lower(concat('%', :q, '%'))

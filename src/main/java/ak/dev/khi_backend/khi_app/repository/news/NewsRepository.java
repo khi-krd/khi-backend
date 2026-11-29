@@ -130,20 +130,24 @@ public interface NewsRepository extends JpaRepository<News, Long> {
      * title, description, tags, keywords — both CKB + KMR.
      * Returns DISTINCT IDs: manual sortOrder first, newest as tiebreak.
      */
+    /**
+     * GLOBAL SEARCH — Phase 1
+     *
+     * Scalar columns are matched directly; each collection axis is an
+     * id IN (subquery) — materialized once against its own (trgm-indexed)
+     * table instead of multiplying the parent rows in a four-way join.
+     * GROUP BY id + title hits first, then manual sortOrder, newest last.
+     */
     @Query("""
         SELECT n.id FROM News n
-        LEFT JOIN n.tagsCkb     tckb
-        LEFT JOIN n.tagsKmr     tkmr
-        LEFT JOIN n.keywordsCkb kckb
-        LEFT JOIN n.keywordsKmr kkmr
         WHERE lower(n.ckbContent.title)       LIKE lower(concat('%', :q, '%'))
            OR lower(n.kmrContent.title)       LIKE lower(concat('%', :q, '%'))
            OR lower(n.ckbContent.description) LIKE lower(concat('%', :q, '%'))
            OR lower(n.kmrContent.description) LIKE lower(concat('%', :q, '%'))
-           OR lower(tckb)                     LIKE lower(concat('%', :q, '%'))
-           OR lower(tkmr)                     LIKE lower(concat('%', :q, '%'))
-           OR lower(kckb)                     LIKE lower(concat('%', :q, '%'))
-           OR lower(kkmr)                     LIKE lower(concat('%', :q, '%'))
+           OR n.id IN (SELECT x.id FROM News x JOIN x.tagsCkb t WHERE lower(t) LIKE lower(concat('%', :q, '%')))
+           OR n.id IN (SELECT x.id FROM News x JOIN x.tagsKmr t WHERE lower(t) LIKE lower(concat('%', :q, '%')))
+           OR n.id IN (SELECT x.id FROM News x JOIN x.keywordsCkb k WHERE lower(k) LIKE lower(concat('%', :q, '%')))
+           OR n.id IN (SELECT x.id FROM News x JOIN x.keywordsKmr k WHERE lower(k) LIKE lower(concat('%', :q, '%')))
         GROUP BY n.id
         ORDER BY min(CASE WHEN lower(n.ckbContent.title) LIKE lower(concat('%', :q, '%'))
                             OR lower(n.kmrContent.title) LIKE lower(concat('%', :q, '%'))

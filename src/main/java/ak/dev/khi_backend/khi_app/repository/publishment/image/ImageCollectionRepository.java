@@ -93,11 +93,6 @@ public interface ImageCollectionRepository extends JpaRepository<ImageCollection
      */
     @Query("""
         SELECT ic.id FROM ImageCollection ic
-        LEFT JOIN ic.tagsCkb     tckb
-        LEFT JOIN ic.tagsKmr     tkmr
-        LEFT JOIN ic.keywordsCkb kckb
-        LEFT JOIN ic.keywordsKmr kkmr
-        LEFT JOIN ic.topics     tp
         WHERE lower(ic.ckbContent.title)       LIKE lower(concat('%', :q, '%'))
            OR lower(ic.kmrContent.title)       LIKE lower(concat('%', :q, '%'))
            OR lower(ic.ckbContent.description) LIKE lower(concat('%', :q, '%'))
@@ -106,12 +101,13 @@ public interface ImageCollectionRepository extends JpaRepository<ImageCollection
            OR lower(ic.kmrContent.collectedBy) LIKE lower(concat('%', :q, '%'))
            OR lower(ic.ckbContent.location)    LIKE lower(concat('%', :q, '%'))
            OR lower(ic.kmrContent.location)    LIKE lower(concat('%', :q, '%'))
-           OR lower(tckb)                      LIKE lower(concat('%', :q, '%'))
-           OR lower(tkmr)                      LIKE lower(concat('%', :q, '%'))
-           OR lower(kckb)                      LIKE lower(concat('%', :q, '%'))
-           OR lower(kkmr)                      LIKE lower(concat('%', :q, '%'))
-           OR lower(tp.nameCkb)                LIKE lower(concat('%', :q, '%'))
-           OR lower(tp.nameKmr)                LIKE lower(concat('%', :q, '%'))
+           OR ic.id IN (SELECT x.id FROM ImageCollection x JOIN x.tagsCkb t WHERE lower(t) LIKE lower(concat('%', :q, '%')))
+           OR ic.id IN (SELECT x.id FROM ImageCollection x JOIN x.tagsKmr t WHERE lower(t) LIKE lower(concat('%', :q, '%')))
+           OR ic.id IN (SELECT x.id FROM ImageCollection x JOIN x.keywordsCkb k WHERE lower(k) LIKE lower(concat('%', :q, '%')))
+           OR ic.id IN (SELECT x.id FROM ImageCollection x JOIN x.keywordsKmr k WHERE lower(k) LIKE lower(concat('%', :q, '%')))
+           OR ic.id IN (SELECT x.id FROM ImageCollection x JOIN x.topics tp
+                        WHERE lower(tp.nameCkb) LIKE lower(concat('%', :q, '%'))
+                           OR lower(tp.nameKmr) LIKE lower(concat('%', :q, '%')))
         GROUP BY ic.id
         ORDER BY min(CASE WHEN lower(ic.ckbContent.title) LIKE lower(concat('%', :q, '%'))
                             OR lower(ic.kmrContent.title) LIKE lower(concat('%', :q, '%'))
