@@ -5,6 +5,7 @@ import ak.dev.khi_backend.khi_app.dto.about.AboutDTOs.AboutRequest;
 import ak.dev.khi_backend.khi_app.dto.about.AboutDTOs.AboutResponse;
 import ak.dev.khi_backend.khi_app.model.about.About;
 import ak.dev.khi_backend.khi_app.model.about.AboutContent;
+import ak.dev.khi_backend.khi_app.repository.about.AboutPageVersionRepository;
 import ak.dev.khi_backend.khi_app.repository.about.AboutRepository;
 import ak.dev.khi_backend.khi_app.service.S3Service;
 import ak.dev.khi_backend.khi_app.service.media.TiptapHtmlProcessor;
@@ -28,6 +29,7 @@ import static org.mockito.Mockito.when;
 class AboutServiceRichPageTests {
 
     @Mock private AboutRepository aboutRepository;
+    @Mock private AboutPageVersionRepository versionRepository;
     @Mock private TiptapHtmlProcessor tiptapHtmlProcessor;
     @Mock private S3Service s3Service;
 
@@ -36,7 +38,8 @@ class AboutServiceRichPageTests {
 
     @BeforeEach
     void setUp() {
-        service = new AboutService(aboutRepository, tiptapHtmlProcessor, new RichPageSanitizer(), s3Service);
+        service = new AboutService(aboutRepository, versionRepository, tiptapHtmlProcessor,
+                new RichPageSanitizer(), s3Service, () -> Optional.of("tester"));
         when(tiptapHtmlProcessor.process(any(), anyString())).thenAnswer(inv -> inv.getArgument(0));
         stored = About.builder()
                 .id(5L)
