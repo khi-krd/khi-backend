@@ -34,6 +34,7 @@ import java.util.List;
 public class MediaController {
 
     private final MediaService mediaService;
+    private final ak.dev.khi_backend.khi_app.service.S3Service s3Service;
     private final ak.dev.khi_backend.khi_app.service.media.MediaMaintenanceService maintenanceService;
 
     /**
@@ -55,6 +56,52 @@ public class MediaController {
     @GetMapping(value = "/maintenance", produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<java.util.Map<String, Object>> maintenanceStatus() {
         return ResponseEntity.ok(maintenanceService.status());
+    }
+
+    /**
+     * The media library: public URLs of every stored image, newest first.
+     * {@code limit} caps the list (default 300, max 1000).
+     */
+    @GetMapping(produces = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<ApiResponse<List<String>>> list(
+            @RequestParam(value = "limit", required = false) Integer limit
+    ) {
+        int cap = limit == null ? 300 : Math.min(Math.max(limit, 1), 1000);
+        return ResponseEntity.ok(
+                ApiResponse.success(mediaService.listImageUrls(cap), "Media listed"));
+    }
+
+    /**
+     * Same-origin byte stream for a stored object — the dashboard's crop
+     * canvas needs the pixels without R2 CORS headers. The URL must resolve
+     * to a key inside this bucket (extractKeyFromUrl enforces that).
+     */
+    @GetMapping("/proxy")
+    public ResponseEntity<org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBody> proxy(
+            @RequestParam("url") String url
+    ) throws IOException {
+        String key = s3Service.extractKeyFromUrl(url);
+        if (key == null || key.isBlank()) {
+            return ResponseEntity.badRequest().build();
+        }
+        String contentType = "application/octet-stream";
+        try {
+            String ct = s3Service.head(key).contentType();
+            if (ct != null && !ct.isBlank()) contentType = ct;
+        } catch (RuntimeException ignored) {
+        }
+        java.nio.file.Path tmp = s3Service.downloadToTemp(key);
+        final String ct = contentType;
+        org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBody body = os -> {
+            try {
+                java.nio.file.Files.copy(tmp, os);
+            } finally {
+                java.nio.file.Files.deleteIfExists(tmp);
+            }
+        };
+        return ResponseEntity.ok()
+                .contentType(MediaType.parseMediaType(ct))
+                .body(body);
     }
 
     /**

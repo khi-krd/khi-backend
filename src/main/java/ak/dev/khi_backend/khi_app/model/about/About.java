@@ -106,6 +106,43 @@ public class About {
     private boolean richPublished = false;
 
     /**
+     * Draft documents the designer autosaves into. Visitors never see them:
+     * publishing copies them into {@code ckbContent.richBody} /
+     * {@code kmrContent.richBody}. Unused while {@link #richDraftRevision} is
+     * 0 — the draft is then the published documents; {@code ""} is a
+     * deliberately empty document.
+     */
+    @Column(name = "rich_draft_ckb", columnDefinition = "TEXT")
+    private String richDraftCkb;
+
+    @Column(name = "rich_draft_kmr", columnDefinition = "TEXT")
+    private String richDraftKmr;
+
+    /** Bumped on every draft change; a write naming an older revision is refused. */
+    @Builder.Default
+    @Column(name = "rich_draft_revision", nullable = false)
+    @ColumnDefault("0")
+    private long richDraftRevision = 0;
+
+    /** The draft revision that was last published — equal means nothing unpublished. */
+    @Builder.Default
+    @Column(name = "rich_published_revision", nullable = false)
+    @ColumnDefault("0")
+    private long richPublishedRevision = 0;
+
+    @Column(name = "rich_draft_updated_at")
+    private LocalDateTime richDraftUpdatedAt;
+
+    @Column(name = "rich_draft_updated_by", length = 120)
+    private String richDraftUpdatedBy;
+
+    @Column(name = "rich_published_at")
+    private LocalDateTime richPublishedAt;
+
+    @Column(name = "rich_published_by", length = 120)
+    private String richPublishedBy;
+
+    /**
      * Structured stats — array of {labelCkb, labelKmr, value}.
      * Stored as JSONB so the order and shape are preserved.
      */

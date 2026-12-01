@@ -159,9 +159,12 @@ public class SecurityConfig {
                         ).hasAnyRole("ADMIN", "SUPER_ADMIN")
 
                         // ── About Page: public reads, admin writes ────────────────
-                        // Version history is admin-only — this matcher must stay
-                        // BEFORE the public GET rule below or history leaks.
-                        .requestMatchers("/api/v1/about/*/rich-versions", "/api/v1/about/*/rich-versions/**")
+                        // Version history and the draft are admin-only — this
+                        // matcher must stay BEFORE the public GET rule below or
+                        // history / unpublished drafts leak.
+                        .requestMatchers("/api/v1/about/*/rich-versions", "/api/v1/about/*/rich-versions/**",
+                                "/api/v1/about/*/rich-draft", "/api/v1/about/*/rich-draft/**",
+                                "/api/v1/about/*/rich-unpublish")
                                 .hasAnyRole("ADMIN", "SUPER_ADMIN")
                         .requestMatchers(HttpMethod.GET, "/api/v1/about/**").permitAll()
                         .requestMatchers("/api/v1/about/**").hasAnyRole("ADMIN", "SUPER_ADMIN")

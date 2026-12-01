@@ -21,8 +21,10 @@ class RichPageSanitizerTests {
 
     @Test
     void migratedAboutDocumentsPassThroughByteForByte() throws IOException {
-        // The documents the migration generated from the live About page.
-        for (String name : new String[]{"about-ckb.html", "about-ku.html"}) {
+        // The documents the migrations generated from the live About page:
+        // the first rich documents, then the sectioned drafts.
+        for (String name : new String[]{"about-ckb.html", "about-ku.html",
+                "about-draft-ckb.html", "about-draft-ku.html"}) {
             String html = fixture(name);
             assertThat(sanitizer.sanitize(html)).as(name).isEqualTo(html);
         }
@@ -116,5 +118,42 @@ class RichPageSanitizerTests {
     void nullAndBlankInput() {
         assertThat(sanitizer.sanitize(null)).isNull();
         assertThat(sanitizer.sanitize("   ")).isEmpty();
+    }
+
+    @Test
+    void columnsAndSpacersFromTheEditorPassThroughByteForByte() {
+        // Exactly what schema.ts serializes (see the website's rich-page.test.ts).
+        String[] canonical = {
+                "<div class=\"rc-cols\" data-widths=\"30 70\" data-stack=\"reverse\" style=\"--cols: 30fr 70fr;\"><div class=\"rc-col\"><p>left</p></div><div class=\"rc-col\"><p>right</p></div></div>",
+                "<div class=\"rc-cols\" data-widths=\"33.3 33.3 33.4\" style=\"--cols: 33.3fr 33.3fr 33.4fr;\"><div class=\"rc-col\"><p>a</p></div><div class=\"rc-col\"><p>b</p></div><div class=\"rc-col\"><p>c</p></div></div>",
+                "<div class=\"rc-cols\" data-widths=\"25 25 25 25\" style=\"--cols: 25fr 25fr 25fr 25fr;\"><div class=\"rc-col\"><p>1</p></div><div class=\"rc-col\"><p>2</p></div><div class=\"rc-col\"><p>3</p></div><div class=\"rc-col\"><p>4</p></div></div>",
+                "<p>above</p><div class=\"rc-spacer\" data-h=\"4.5\" aria-hidden=\"true\" style=\"--h: 4.5rem;\"></div><p>below</p>",
+        };
+        for (String html : canonical) {
+            assertThat(sanitizer.sanitize(html)).isEqualTo(html);
+        }
+    }
+
+    @Test
+    void columnWidthsAreClampedRescaledAndTheStyleRebuilt() {
+        String out = sanitizer.sanitize(
+                "<div class=\"rc-cols evil\" data-widths=\"5 300\" data-stack=\"sideways\" style=\"--cols: 1fr; position: fixed\" onclick=\"x()\">"
+                        + "<div class=\"rc-col\"><p>a</p></div><div class=\"rc-col\"><p>b</p></div></div>");
+        assertThat(out).isEqualTo(
+                "<div class=\"rc-cols\" data-widths=\"10 90\" style=\"--cols: 10fr 90fr;\">"
+                        + "<div class=\"rc-col\"><p>a</p></div><div class=\"rc-col\"><p>b</p></div></div>");
+        // Same arithmetic as schema.ts normalizeColumnWidths.
+        assertThat(RichPageSanitizer.columnWidths("40 40 40", 3)).containsExactly(33.3, 33.3, 33.4);
+        assertThat(RichPageSanitizer.columnWidths("12 88", 2)).containsExactly(12.0, 88.0);
+        assertThat(RichPageSanitizer.columnWidths("20 30 50", 2)).containsExactly(50.0, 50.0);
+        assertThat(RichPageSanitizer.columnWidths("", 4)).containsExactly(25.0, 25.0, 25.0, 25.0);
+    }
+
+    @Test
+    void spacerHeightIsClampedAndNoOtherDivKeepsAStyle() {
+        assertThat(sanitizer.sanitize("<div class=\"rc-spacer\" data-h=\"999\" style=\"height:100vh\" onclick=\"x()\"></div>"))
+                .isEqualTo("<div class=\"rc-spacer\" data-h=\"20\" aria-hidden=\"true\" style=\"--h: 20rem;\"></div>");
+        assertThat(sanitizer.sanitize("<div class=\"rc-card-body\" style=\"--cols: 1fr 1fr\" data-h=\"3\"><p>x</p></div>"))
+                .isEqualTo("<div class=\"rc-card-body\"><p>x</p></div>");
     }
 }

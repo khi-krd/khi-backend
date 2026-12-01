@@ -184,4 +184,54 @@ public class AboutDTOs {
         private String richBodyCkb;
         private String richBodyKmr;
     }
+
+    /** Designer draft write — autosave or "Save draft". */
+    @Data
+    @NoArgsConstructor
+    @AllArgsConstructor
+    @Builder
+    public static class RichDraftSaveRequest {
+        /** {@code null} keeps that language's stored draft; {@code ""} empties it. */
+        private String richBodyCkb;
+        private String richBodyKmr;
+        /** The draft revision the editor started from; an older one is refused (409). */
+        private Long baseRevision;
+        /** {@code true} = "Save draft" (always a version); otherwise an autosave. */
+        private Boolean checkpoint;
+        /**
+         * After a 409 the admin chose to keep their own document: the newer
+         * stored draft it replaces is kept as a DISCARD version first.
+         */
+        private Boolean overwrite;
+    }
+
+    /** Publish / discard: acts on the stored draft at {@code baseRevision}. */
+    @Data
+    @NoArgsConstructor
+    @AllArgsConstructor
+    @Builder
+    public static class RichDraftActionRequest {
+        private Long baseRevision;
+    }
+
+    /** The draft (admin only — the public About payload never carries it). */
+    @Data
+    @NoArgsConstructor
+    @AllArgsConstructor
+    @Builder
+    public static class RichDraftResponse {
+        private String richBodyCkb;
+        private String richBodyKmr;
+        private long revision;
+        private String updatedAt;
+        private String updatedBy;
+        /** The public page shows the published documents. */
+        private boolean richPublished;
+        private String publishedAt;
+        private String publishedBy;
+        /** The draft differs from what visitors see. */
+        private boolean unpublishedChanges;
+        /** The version this request wrote, or {@code null}. */
+        private Long versionId;
+    }
 }

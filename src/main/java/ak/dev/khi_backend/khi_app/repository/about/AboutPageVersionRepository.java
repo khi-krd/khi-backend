@@ -11,4 +11,6 @@ public interface AboutPageVersionRepository extends JpaRepository<AboutPageVersi
     List<AboutPageVersion> findTop100ByAboutIdOrderByIdDesc(Long aboutId);
 
     Optional<AboutPageVersion> findByIdAndAboutId(Long id, Long aboutId);
+
+    Optional<AboutPageVersion> findFirstByAboutIdOrderByIdDesc(Long aboutId);
 }

@@ -128,11 +128,53 @@ public class AboutController {
                 aboutService.getRichVersion(id, versionId), "About version fetched"));
     }
 
-    @Operation(summary = "Restore a rich-page version — writes a new RESTORE version (ADMIN, SUPER_ADMIN)")
+    @Operation(summary = "Restore a rich-page version into the draft — writes a new RESTORE version (ADMIN, SUPER_ADMIN)")
     @PostMapping("/{id}/rich-versions/{versionId}/restore")
-    public ResponseEntity<AboutDTOs.AboutResponse> restoreRichVersion(
+    public ResponseEntity<ApiResponse<AboutDTOs.RichDraftResponse>> restoreRichVersion(
             @PathVariable Long id,
             @PathVariable Long versionId) {
-        return ResponseEntity.ok(aboutService.restoreRichVersion(id, versionId));
+        return ResponseEntity.ok(ApiResponse.success(
+                aboutService.restoreRichVersion(id, versionId), "About version restored into the draft"));
+    }
+
+    // ─── Rich page draft ─────────────────────────────────────────────────────
+    //
+    // Admin only (SecurityConfig pins these ahead of the public GET rule): the
+    // draft is unpublished work and must never reach the public payload.
+
+    @Operation(summary = "Get the rich-page draft (ADMIN, SUPER_ADMIN)")
+    @GetMapping("/{id}/rich-draft")
+    public ResponseEntity<ApiResponse<AboutDTOs.RichDraftResponse>> getRichDraft(@PathVariable Long id) {
+        return ResponseEntity.ok(ApiResponse.success(aboutService.getRichDraft(id), "About draft fetched"));
+    }
+
+    @Operation(summary = "Autosave / save the rich-page draft; 409 when baseRevision is stale (ADMIN, SUPER_ADMIN)")
+    @PutMapping("/{id}/rich-draft")
+    public ResponseEntity<ApiResponse<AboutDTOs.RichDraftResponse>> saveRichDraft(
+            @PathVariable Long id,
+            @RequestBody(required = false) AboutDTOs.RichDraftSaveRequest request) {
+        return ResponseEntity.ok(ApiResponse.success(aboutService.saveRichDraft(id, request), "About draft saved"));
+    }
+
+    @Operation(summary = "Publish the stored rich-page draft (ADMIN, SUPER_ADMIN)")
+    @PostMapping("/{id}/rich-draft/publish")
+    public ResponseEntity<ApiResponse<AboutDTOs.RichDraftResponse>> publishRichDraft(
+            @PathVariable Long id,
+            @RequestBody(required = false) AboutDTOs.RichDraftActionRequest request) {
+        return ResponseEntity.ok(ApiResponse.success(aboutService.publishRichDraft(id, request), "About page published"));
+    }
+
+    @Operation(summary = "Reset the draft to the published page; the old draft is kept as a version (ADMIN, SUPER_ADMIN)")
+    @PostMapping("/{id}/rich-draft/discard")
+    public ResponseEntity<ApiResponse<AboutDTOs.RichDraftResponse>> discardRichDraft(
+            @PathVariable Long id,
+            @RequestBody(required = false) AboutDTOs.RichDraftActionRequest request) {
+        return ResponseEntity.ok(ApiResponse.success(aboutService.discardRichDraft(id, request), "About draft discarded"));
+    }
+
+    @Operation(summary = "Show the old About sections again (ADMIN, SUPER_ADMIN)")
+    @PostMapping("/{id}/rich-unpublish")
+    public ResponseEntity<ApiResponse<AboutDTOs.RichDraftResponse>> unpublishRich(@PathVariable Long id) {
+        return ResponseEntity.ok(ApiResponse.success(aboutService.unpublishRich(id), "About page unpublished"));
     }
 }

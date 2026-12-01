@@ -25,7 +25,21 @@ import java.time.LocalDateTime;
 @Builder
 public class AboutPageVersion {
 
-    public enum Kind { SAVE, PUBLISH, RESTORE }
+    /**
+     * SAVE, AUTOSAVE, RESTORE and DISCARD snapshot the draft; PUBLISH,
+     * UNPUBLISH and BASELINE snapshot what visitors see (or saw).
+     * <ul>
+     *   <li>SAVE — "Save draft" (or a save through the plain About update)</li>
+     *   <li>AUTOSAVE — an autosave checkpoint, at most one per {@code AboutService.AUTOSAVE_CHECKPOINT}</li>
+     *   <li>RESTORE — an old version copied back into the draft</li>
+     *   <li>DISCARD — the draft just before "Discard draft" or a restore replaced it</li>
+     *   <li>PUBLISH / UNPUBLISH — the page went live / was taken down</li>
+     *   <li>BASELINE — written once by the draft migration: the documents as they were</li>
+     * </ul>
+     * A new value needs the DB check constraint widened (Hibernate's update
+     * mode never alters an existing one) — see scripts/about-rich-page.
+     */
+    public enum Kind { SAVE, AUTOSAVE, PUBLISH, UNPUBLISH, RESTORE, DISCARD, BASELINE }
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)

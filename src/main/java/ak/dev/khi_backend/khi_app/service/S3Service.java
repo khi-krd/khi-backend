@@ -341,6 +341,30 @@ public class S3Service {
         return baseFolder;
     }
 
+    /** Image keys under the base folder, newest first, capped at {@code limit}. */
+    public java.util.List<String> listImageKeys(int limit) {
+        java.util.List<software.amazon.awssdk.services.s3.model.S3Object> all =
+                new java.util.ArrayList<>();
+        String token = null;
+        do {
+            software.amazon.awssdk.services.s3.model.ListObjectsV2Response page = s3Client.listObjectsV2(
+                    software.amazon.awssdk.services.s3.model.ListObjectsV2Request.builder()
+                            .bucket(bucket)
+                            .prefix(baseFolder + "/")
+                            .continuationToken(token)
+                            .build());
+            all.addAll(page.contents());
+            token = Boolean.TRUE.equals(page.isTruncated()) ? page.nextContinuationToken() : null;
+        } while (token != null);
+        return all.stream()
+                .filter(o -> o.key().toLowerCase().matches(".*\\.(png|jpe?g|gif|webp|avif|svg)$"))
+                .sorted(java.util.Comparator.comparing(
+                        software.amazon.awssdk.services.s3.model.S3Object::lastModified).reversed())
+                .limit(Math.max(1, limit))
+                .map(software.amazon.awssdk.services.s3.model.S3Object::key)
+                .toList();
+    }
+
     /** Every object key under the base folder (paginated listing). */
     public java.util.List<String> listKeys() {
         java.util.List<String> keys = new java.util.ArrayList<>();

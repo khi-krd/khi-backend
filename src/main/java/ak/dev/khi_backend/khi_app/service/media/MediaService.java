@@ -79,6 +79,13 @@ public class MediaService {
                 .collect(Collectors.toList());
     }
 
+    /** Public URLs of every stored image, newest first — for the media library. */
+    public List<String> listImageUrls(int limit) {
+        return s3Service.listImageKeys(limit).stream()
+                .map(s3Service::getPublicUrl)
+                .collect(Collectors.toList());
+    }
+
     public void delete(String fileUrl) {
         if (fileUrl != null && !fileUrl.isBlank()) {
             s3Service.deleteFile(fileUrl);
