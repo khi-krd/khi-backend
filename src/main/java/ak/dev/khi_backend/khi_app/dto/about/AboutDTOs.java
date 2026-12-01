@@ -49,6 +49,13 @@ public class AboutDTOs {
         private String heroPosterUrl;
         private Boolean active;
         private Integer displayOrder;
+
+        /**
+         * Show the rich documents on the public page. {@code null} keeps the
+         * stored value, so the older section cards (which never send it)
+         * cannot unpublish the page by accident.
+         */
+        private Boolean richPublished;
     }
 
     // ─── Bilingual page-level text ────────────────────────────────────────────
@@ -66,6 +73,12 @@ public class AboutDTOs {
          * embedded inline here and rewritten to S3 URLs on save.
          */
         private String body;
+        /**
+         * Rich page document (About page designer). {@code null} keeps the
+         * stored document — every older client omits it — and {@code ""}
+         * clears it. Sanitized against an allow-list on save.
+         */
+        private String richBody;
     }
 
     // =========================================================================
@@ -110,6 +123,9 @@ public class AboutDTOs {
         private String heroPosterUrl;
         private Integer displayOrder;
 
+        /** Public page shows the rich documents instead of the old sections. */
+        private boolean richPublished;
+
         /**
          * Featured state — read-only here. Write it through
          * {@code PATCH /api/v1/about/{id}/featured}, never through the About form,
@@ -133,5 +149,39 @@ public class AboutDTOs {
         private String metaDescription;
         /** Tiptap HTML body. */
         private String body;
+        /** Rich page document (sanitized HTML), or null when none. */
+        private String richBody;
+    }
+
+    // =========================================================================
+    // RICH PAGE VERSION HISTORY
+    // =========================================================================
+
+    /** List row — metadata only, bodies stay in the detail payload. */
+    @Data
+    @NoArgsConstructor
+    @AllArgsConstructor
+    @Builder
+    public static class RichVersionSummary {
+        private Long id;
+        private String kind;
+        private boolean richPublished;
+        private String createdBy;
+        private String createdAt;
+    }
+
+    /** One snapshot — the full documents for preview / compare / restore. */
+    @Data
+    @NoArgsConstructor
+    @AllArgsConstructor
+    @Builder
+    public static class RichVersionDetail {
+        private Long id;
+        private String kind;
+        private boolean richPublished;
+        private String createdBy;
+        private String createdAt;
+        private String richBodyCkb;
+        private String richBodyKmr;
     }
 }

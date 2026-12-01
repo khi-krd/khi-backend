@@ -105,4 +105,34 @@ public class AboutController {
         aboutService.delete(id);
         return ResponseEntity.noContent().build();
     }
+
+    // ─── Rich page version history ───────────────────────────────────────────
+    //
+    // GET /api/v1/about/** is public, so these routes rely on the explicit
+    // SecurityConfig rule that precedes the public matcher — admin only.
+
+    @Operation(summary = "List rich-page versions (ADMIN, SUPER_ADMIN)")
+    @GetMapping("/{id}/rich-versions")
+    public ResponseEntity<ApiResponse<java.util.List<AboutDTOs.RichVersionSummary>>> listRichVersions(
+            @PathVariable Long id) {
+        return ResponseEntity.ok(ApiResponse.success(
+                aboutService.listRichVersions(id), "About versions fetched"));
+    }
+
+    @Operation(summary = "Get one rich-page version with its documents (ADMIN, SUPER_ADMIN)")
+    @GetMapping("/{id}/rich-versions/{versionId}")
+    public ResponseEntity<ApiResponse<AboutDTOs.RichVersionDetail>> getRichVersion(
+            @PathVariable Long id,
+            @PathVariable Long versionId) {
+        return ResponseEntity.ok(ApiResponse.success(
+                aboutService.getRichVersion(id, versionId), "About version fetched"));
+    }
+
+    @Operation(summary = "Restore a rich-page version — writes a new RESTORE version (ADMIN, SUPER_ADMIN)")
+    @PostMapping("/{id}/rich-versions/{versionId}/restore")
+    public ResponseEntity<AboutDTOs.AboutResponse> restoreRichVersion(
+            @PathVariable Long id,
+            @PathVariable Long versionId) {
+        return ResponseEntity.ok(aboutService.restoreRichVersion(id, versionId));
+    }
 }

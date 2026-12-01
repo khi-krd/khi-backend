@@ -79,7 +79,8 @@ public class About {
             @AttributeOverride(name = "title",           column = @Column(name = "title_ckb",            length = 300)),
             @AttributeOverride(name = "subtitle",        column = @Column(name = "subtitle_ckb",         length = 500)),
             @AttributeOverride(name = "metaDescription", column = @Column(name = "meta_description_ckb", length = 2500)),
-            @AttributeOverride(name = "body",            column = @Column(name = "body_ckb",             columnDefinition = "TEXT"))
+            @AttributeOverride(name = "body",            column = @Column(name = "body_ckb",             columnDefinition = "TEXT")),
+            @AttributeOverride(name = "richBody",        column = @Column(name = "rich_body_ckb",        columnDefinition = "TEXT"))
     })
     private AboutContent ckbContent;
 
@@ -88,9 +89,21 @@ public class About {
             @AttributeOverride(name = "title",           column = @Column(name = "title_kmr",            length = 300)),
             @AttributeOverride(name = "subtitle",        column = @Column(name = "subtitle_kmr",         length = 500)),
             @AttributeOverride(name = "metaDescription", column = @Column(name = "meta_description_kmr", length = 2500)),
-            @AttributeOverride(name = "body",            column = @Column(name = "body_kmr",             columnDefinition = "TEXT"))
+            @AttributeOverride(name = "body",            column = @Column(name = "body_kmr",             columnDefinition = "TEXT")),
+            @AttributeOverride(name = "richBody",        column = @Column(name = "rich_body_kmr",        columnDefinition = "TEXT"))
     })
     private AboutContent kmrContent;
+
+    /**
+     * Whether the public About page shows the rich documents
+     * ({@code ckbContent.richBody} / {@code kmrContent.richBody}) instead of the
+     * old sections. Off by default; turning it off is the instant rollback.
+     * nullable = false + DB default for the same reason as {@link #featured}.
+     */
+    @Builder.Default
+    @Column(name = "rich_published", nullable = false)
+    @ColumnDefault("false")
+    private boolean richPublished = false;
 
     /**
      * Structured stats — array of {labelCkb, labelKmr, value}.

@@ -35,4 +35,15 @@ public class AboutContent {
      */
     @Column(name = "body", columnDefinition = "TEXT")
     private String body;
+
+    /**
+     * The full-page rich document (About page designer) for this language.
+     * Stored next to {@link #body} and the founder / team / partner records,
+     * which stay untouched: the public page shows this document only while
+     * {@link About#isRichPublished()} is true, so unpublishing restores the
+     * old page exactly. Sanitized on save by
+     * {@link ak.dev.khi_backend.khi_app.service.about.RichPageSanitizer}.
+     */
+    @Column(name = "rich_body", columnDefinition = "TEXT")
+    private String richBody;
 }

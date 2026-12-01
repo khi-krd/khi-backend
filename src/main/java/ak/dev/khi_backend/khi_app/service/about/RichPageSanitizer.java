@@ -1,0 +1,417 @@
+package ak.dev.khi_backend.khi_app.service.about;
+
+import org.jsoup.Jsoup;
+import org.jsoup.nodes.Attribute;
+import org.jsoup.nodes.Comment;
+import org.jsoup.nodes.Document;
+import org.jsoup.nodes.Element;
+import org.jsoup.nodes.Entities;
+import org.jsoup.nodes.Node;
+import org.springframework.stereotype.Component;
+
+import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.regex.Pattern;
+import java.util.stream.Collectors;
+
+/**
+ * RichPageSanitizer — server-side allow-list for the About page rich document.
+ *
+ * <p>Keeps exactly the HTML the dashboard's rich-page editor produces (the
+ * shared schema in {@code khi-webiste/src/rich-page/schema.ts}) and nothing
+ * else:</p>
+ * <ul>
+ *   <li>tags: text blocks, lists, quotes, {@code <hr>}, basic inline marks,
+ *       links, and the {@code rc-*} image / video / card structures;</li>
+ *   <li>classes: only the {@code rc-*} names the schema emits;</li>
+ *   <li>data attributes: only the schema's, with every number parsed and
+ *       clamped into its range and every enum checked;</li>
+ *   <li>no free inline style: {@code .rc-img} style is rebuilt from the
+ *       validated numbers; elsewhere only {@code text-align} and the existing
+ *       editor's font size / colour / family survive, each value checked;</li>
+ *   <li>no scripts, no event handlers, no {@code javascript:} or {@code data:}
+ *       URLs, and iframes only as YouTube / Vimeo players rebuilt from a
+ *       validated id.</li>
+ * </ul>
+ *
+ * <p>Text is never altered — only markup is removed. Output of the editor is a
+ * fixed point: sanitizing it again returns the same HTML.</p>
+ */
+@Component
+public class RichPageSanitizer {
+
+    /** Removed together with everything inside them. */
+    private static final Set<String> DROP_WITH_CONTENT = Set.of(
+            "script", "style", "noscript", "template", "object", "embed", "applet",
+            "form", "input", "button", "select", "option", "textarea", "svg", "math",
+            "link", "meta", "base", "head", "title", "frame", "frameset", "canvas",
+            "audio", "video", "source", "track");
+
+    private static final Set<String> ALLOWED_TAGS = Set.of(
+            "p", "h1", "h2", "h3", "h4", "h5", "h6", "br", "strong", "b", "em", "i", "u",
+            "a", "ul", "ol", "li", "blockquote", "hr", "span", "img", "div", "article",
+            "iframe", "figure", "figcaption");
+
+    private static final Map<String, Set<String>> CLASSES = Map.of(
+            "span", Set.of("rc-img", "rc-img-cap"),
+            "div", Set.of("rc-video", "rc-cards", "rc-card-media", "rc-card-body"),
+            "article", Set.of("rc-card"),
+            "h3", Set.of("rc-card-title"),
+            "p", Set.of("rc-card-text"),
+            "a", Set.of("rc-card-link"),
+            "figure", Set.of("rt-figure"));
+
+    // ── Vocabulary — mirrors schema.ts ────────────────────────────────────────
+    private static final Set<String> LAYOUTS =
+            Set.of("inline", "wrap-left", "wrap-right", "block", "behind", "front");
+    private static final Set<String> FREE_LAYOUTS = Set.of("behind", "front");
+    private static final Set<String> ALIGNS = Set.of("left", "center", "right");
+    private static final Set<String> CARD_IMAGE = Set.of("top", "side");
+    private static final Set<String> CARD_VARIANTS = Set.of("border", "shadow", "plain");
+    private static final Set<String> CARD_RATIOS = Set.of("1:1", "4:3", "16:9", "original");
+    private static final Set<String> TEXT_ALIGNS = Set.of("left", "right", "center", "justify");
+
+    static final double WIDTH_MIN = 5, WIDTH_MAX = 100;
+    static final double X_MIN = -100, X_MAX = 100;
+    static final double Y_MIN = -200, Y_MAX = 400;
+    static final double OPACITY_MIN = 5, OPACITY_MAX = 100, OPACITY_BEHIND_MAX = 50;
+    static final double PIXELS_MIN = 1, PIXELS_MAX = 20000;
+
+    private static final Pattern YOUTUBE_ID = Pattern.compile("^[A-Za-z0-9_-]{11}$");
+    private static final Pattern VIMEO_ID = Pattern.compile("^\\d{6,12}$");
+    private static final Pattern CONTROL_OR_SPACE = Pattern.compile("[\\u0000-\\u001f\\u007f\\s]");
+    private static final Pattern SAFE_SCHEME = Pattern.compile("^(?i:https?:|mailto:|tel:).*");
+    private static final Pattern HTTP_URL = Pattern.compile("^(?i:https?://).+");
+    private static final Pattern LENGTH = Pattern.compile("^(\\d{1,3}(?:\\.\\d{1,3})?)(px|rem|em|pt|%)$");
+    private static final Pattern HEX_COLOR = Pattern.compile("^#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$");
+    private static final Pattern RGB_COLOR = Pattern.compile(
+            "^rgba?\\(\\s*\\d{1,3}%?\\s*,\\s*\\d{1,3}%?\\s*,\\s*\\d{1,3}%?\\s*(?:,\\s*(?:0|1|0?\\.\\d+)\\s*)?\\)$");
+    private static final Pattern FONT_FAMILY = Pattern.compile("^[\\p{L}\\p{N}\\s\"',._-]{1,80}$");
+
+    private static final String IFRAME_ALLOW =
+            "accelerometer; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share";
+
+    /** Sanitize a rich-page document. {@code null} stays {@code null}. */
+    public String sanitize(String html) {
+        if (html == null) return null;
+        if (html.isBlank()) return "";
+
+        Document doc = Jsoup.parseBodyFragment(html);
+        doc.outputSettings()
+                .prettyPrint(false)
+                .charset(StandardCharsets.UTF_8)
+                .escapeMode(Entities.EscapeMode.base);
+        Element body = doc.body();
+
+        removeComments(body);
+
+        // Children before parents, so unwrapping a parent never skips a child.
+        List<Element> elements = new ArrayList<>(body.getAllElements());
+        elements.remove(body);
+        for (int i = elements.size() - 1; i >= 0; i--) {
+            Element el = elements.get(i);
+            if (el.parent() == null) continue; // already removed with an ancestor
+            clean(el);
+        }
+        return body.html();
+    }
+
+    private static void removeComments(Node node) {
+        for (Node child : new ArrayList<>(node.childNodes())) {
+            if (child instanceof Comment) child.remove();
+            else removeComments(child);
+        }
+    }
+
+    private void clean(Element el) {
+        String tag = el.normalName();
+        if (DROP_WITH_CONTENT.contains(tag)) {
+            el.remove();
+            return;
+        }
+        if (!ALLOWED_TAGS.contains(tag)) {
+            el.unwrap();
+            return;
+        }
+
+        Map<String, String> in = new LinkedHashMap<>();
+        for (Attribute a : el.attributes()) in.put(a.getKey().toLowerCase(), a.getValue());
+        Set<String> classes = allowedClasses(tag, in.get("class"));
+        Map<String, String> out = new LinkedHashMap<>();
+        if (!classes.isEmpty()) out.put("class", String.join(" ", classes));
+
+        switch (tag) {
+            case "a" -> {
+                String href = in.get("href");
+                if (isSafeHref(href)) out.put("href", href.trim());
+                if ("_blank".equals(in.get("target"))) {
+                    out.put("target", "_blank");
+                    out.put("rel", "noopener noreferrer");
+                }
+                String label = in.get("aria-label");
+                if (label != null && classes.contains("rc-card-link")) {
+                    out.put("aria-label", truncate(label, 300));
+                }
+            }
+            case "img" -> {
+                String src = in.get("src");
+                if (!isSafeImageSrc(src)) {
+                    el.remove();
+                    return;
+                }
+                out.put("src", src.trim());
+                out.put("alt", truncate(in.getOrDefault("alt", ""), 500));
+                Double w = clampOrNull(in.get("width"), PIXELS_MIN, PIXELS_MAX, 0);
+                Double h = clampOrNull(in.get("height"), PIXELS_MIN, PIXELS_MAX, 0);
+                if (w != null && h != null) {
+                    out.put("width", fmt(w));
+                    out.put("height", fmt(h));
+                }
+                String loading = in.get("loading");
+                out.put("loading", "eager".equals(loading) ? "eager" : "lazy");
+                out.put("decoding", "async");
+            }
+            case "span" -> {
+                if (classes.contains("rc-img")) {
+                    imageAttributes(in, out);
+                } else if (!classes.contains("rc-img-cap")) {
+                    String style = textStyle(in.get("style"));
+                    if (!style.isEmpty()) out.put("style", style);
+                }
+            }
+            case "div" -> {
+                if (classes.contains("rc-video")) {
+                    String provider = in.get("data-provider");
+                    String id = in.get("data-id");
+                    if (!isValidVideo(provider, id)) {
+                        el.remove();
+                        return;
+                    }
+                    out.put("data-provider", provider);
+                    out.put("data-id", id);
+                } else if (classes.contains("rc-cards")) {
+                    out.put("data-columns", fmt(clamp(in.get("data-columns"), 1, 4, 3, 0)));
+                    out.put("data-image", oneOf(in.get("data-image"), CARD_IMAGE, "top"));
+                    out.put("data-variant", oneOf(in.get("data-variant"), CARD_VARIANTS, "border"));
+                    out.put("data-ratio", oneOf(in.get("data-ratio"), CARD_RATIOS, "4:3"));
+                }
+            }
+            case "article" -> {
+                if ("true".equals(in.get("data-decorative")) && classes.contains("rc-card")) {
+                    out.put("data-decorative", "true");
+                }
+            }
+            case "iframe" -> {
+                Element parent = el.parent();
+                String provider = parent == null ? null : parent.attr("data-provider");
+                String id = parent == null ? null : parent.attr("data-id");
+                boolean inPlayer = parent != null && parent.normalName().equals("div")
+                        && parent.classNames().contains("rc-video") && isValidVideo(provider, id);
+                if (!inPlayer) {
+                    el.remove();
+                    return;
+                }
+                out.put("src", "vimeo".equals(provider)
+                        ? "https://player.vimeo.com/video/" + id
+                        : "https://www.youtube-nocookie.com/embed/" + id);
+                String title = in.get("title");
+                out.put("title", title == null || title.isBlank()
+                        ? ("vimeo".equals(provider) ? "Vimeo" : "YouTube")
+                        : truncate(title, 300));
+                out.put("loading", "lazy");
+                out.put("allow", IFRAME_ALLOW);
+                out.put("allowfullscreen", "true");
+                out.put("referrerpolicy", "strict-origin-when-cross-origin");
+            }
+            case "p", "h2", "h3" -> {
+                String align = textAlign(in.get("style"));
+                if (align != null) out.put("style", "text-align: " + align + ";");
+            }
+            case "figure" -> {
+                if (classes.contains("rt-figure")) {
+                    String align = in.get("data-align");
+                    if (align != null && Set.of("center", "full", "left", "right", "behind").contains(align)) {
+                        out.put("data-align", align);
+                    }
+                    Double width = clampOrNull(in.get("data-width"), WIDTH_MIN, WIDTH_MAX, 0);
+                    if (width != null) out.put("data-width", fmt(width));
+                }
+            }
+            default -> { /* no attributes */ }
+        }
+
+        el.clearAttributes();
+        out.forEach(el::attr);
+    }
+
+    // ── Image wrapper: data-* validated, style rebuilt ────────────────────────
+
+    private static void imageAttributes(Map<String, String> in, Map<String, String> out) {
+        String layout = oneOf(in.get("data-layout"), LAYOUTS, "block");
+        boolean free = FREE_LAYOUTS.contains(layout);
+        double width = clamp(in.get("data-width"), WIDTH_MIN, WIDTH_MAX, 100, 1);
+        double x = clamp(in.get("data-x"), X_MIN, X_MAX, 0, 1);
+        double y = clamp(in.get("data-y"), Y_MIN, Y_MAX, 0, 1);
+        double opacity = clamp(in.get("data-opacity"), OPACITY_MIN, OPACITY_MAX, 100, 0);
+
+        out.put("data-layout", layout);
+        if ("block".equals(layout)) out.put("data-align", oneOf(in.get("data-align"), ALIGNS, "center"));
+        out.put("data-width", fmt(width));
+        if (free) {
+            out.put("data-x", fmt(x));
+            out.put("data-y", fmt(y));
+        }
+        if (opacity < 100) out.put("data-opacity", fmt(opacity));
+        if ("true".equals(in.get("data-rounded"))) out.put("data-rounded", "true");
+        if ("keep".equals(in.get("data-mobile"))) out.put("data-mobile", "keep");
+        if ("true".equals(in.get("data-decorative"))) out.put("data-decorative", "true");
+
+        // Same string as schema.ts imageStyle().
+        StringBuilder style = new StringBuilder("--w: ").append(fmt(width)).append("%;");
+        if (free) {
+            style.append(" --x: ").append(fmt(x)).append("%; --y: ").append(fmt(y)).append("%;");
+        }
+        double effective = "behind".equals(layout) ? Math.min(opacity, OPACITY_BEHIND_MAX) : opacity;
+        if (effective < 100) {
+            style.append(" --o: ").append(fmt(BigDecimal.valueOf(effective).divide(BigDecimal.valueOf(100))))
+                    .append(";");
+        }
+        out.put("style", style.toString());
+    }
+
+    // ── Text styles (existing editor: font size / colour / family) ────────────
+
+    private static String textStyle(String style) {
+        if (style == null) return "";
+        Map<String, String> decls = declarations(style);
+        List<String> kept = new ArrayList<>();
+        String family = decls.get("font-family");
+        if (family != null && FONT_FAMILY.matcher(family).matches()) kept.add("font-family: " + family + ";");
+        String size = decls.get("font-size");
+        if (size != null && isSafeFontSize(size)) kept.add("font-size: " + size + ";");
+        String color = decls.get("color");
+        if (color != null && (HEX_COLOR.matcher(color).matches() || RGB_COLOR.matcher(color).matches())) {
+            kept.add("color: " + color + ";");
+        }
+        return String.join(" ", kept);
+    }
+
+    private static boolean isSafeFontSize(String value) {
+        var m = LENGTH.matcher(value);
+        if (!m.matches()) return false;
+        double n = Double.parseDouble(m.group(1));
+        return switch (m.group(2)) {
+            case "px", "pt" -> n >= 6 && n <= 120;
+            case "rem", "em" -> n >= 0.4 && n <= 8;
+            default -> n >= 40 && n <= 400; // %
+        };
+    }
+
+    private static String textAlign(String style) {
+        if (style == null) return null;
+        String align = declarations(style).get("text-align");
+        return align != null && TEXT_ALIGNS.contains(align) ? align : null;
+    }
+
+    private static Map<String, String> declarations(String style) {
+        Map<String, String> out = new LinkedHashMap<>();
+        for (String part : style.split(";")) {
+            int colon = part.indexOf(':');
+            if (colon <= 0) continue;
+            String prop = part.substring(0, colon).trim().toLowerCase();
+            String value = part.substring(colon + 1).trim();
+            // Anything that could smuggle a function, URL or escape is refused.
+            if (value.isEmpty() || value.contains("\\") || value.contains("/*")
+                    || value.toLowerCase().contains("url(") || value.toLowerCase().contains("expression(")) {
+                continue;
+            }
+            out.put(prop, value);
+        }
+        return out;
+    }
+
+    // ── URLs + ids ────────────────────────────────────────────────────────────
+
+    /** http(s), mailto, tel, "/path" or "#anchor" — never "//host" or other schemes. */
+    static boolean isSafeHref(String value) {
+        if (value == null) return false;
+        String href = value.trim();
+        if (href.isEmpty() || href.length() > 2000) return false;
+        if (CONTROL_OR_SPACE.matcher(href).find()) return false;
+        if (href.startsWith("//")) return false;
+        if (href.startsWith("/") || href.startsWith("#")) return true;
+        return SAFE_SCHEME.matcher(href).matches();
+    }
+
+    static boolean isSafeImageSrc(String value) {
+        if (value == null) return false;
+        String src = value.trim();
+        if (src.isEmpty() || src.length() > 2000) return false;
+        if (CONTROL_OR_SPACE.matcher(src).find() || src.matches(".*[\"'<>].*")) return false;
+        if (src.startsWith("//")) return false;
+        if (src.startsWith("/")) return true;
+        return HTTP_URL.matcher(src).matches();
+    }
+
+    static boolean isValidVideo(String provider, String id) {
+        if (id == null) return false;
+        if ("youtube".equals(provider)) return YOUTUBE_ID.matcher(id).matches();
+        if ("vimeo".equals(provider)) return VIMEO_ID.matcher(id).matches();
+        return false;
+    }
+
+    // ── Small helpers ─────────────────────────────────────────────────────────
+
+    private static Set<String> allowedClasses(String tag, String classAttr) {
+        Set<String> allowed = CLASSES.getOrDefault(tag, Set.of());
+        if (classAttr == null || allowed.isEmpty()) return Set.of();
+        return Arrays.stream(classAttr.trim().split("\\s+"))
+                .filter(allowed::contains)
+                .collect(Collectors.toCollection(java.util.LinkedHashSet::new));
+    }
+
+    private static String oneOf(String value, Set<String> allowed, String fallback) {
+        return value != null && allowed.contains(value) ? value : fallback;
+    }
+
+    /** Parse, clamp to [min, max] and round to {@code digits}; unparsable → fallback. */
+    static double clamp(String value, double min, double max, double fallback, int digits) {
+        Double n = clampOrNull(value, min, max, digits);
+        return n == null ? fallback : n;
+    }
+
+    private static Double clampOrNull(String value, double min, double max, int digits) {
+        if (value == null) return null;
+        double n;
+        try {
+            n = Double.parseDouble(value.trim());
+        } catch (NumberFormatException e) {
+            return null;
+        }
+        if (!Double.isFinite(n)) return null;
+        double factor = Math.pow(10, digits);
+        double rounded = Math.round(Math.min(max, Math.max(min, n)) * factor) / factor;
+        return rounded == 0 ? 0.0 : rounded;
+    }
+
+    /** Same text as JavaScript's String(n): "16", "12.5", "-3", "0". */
+    static String fmt(double n) {
+        return fmt(BigDecimal.valueOf(n));
+    }
+
+    private static String fmt(BigDecimal n) {
+        BigDecimal stripped = n.stripTrailingZeros();
+        if (stripped.signum() == 0) return "0";
+        return stripped.toPlainString();
+    }
+
+    private static String truncate(String value, int max) {
+        return value.length() <= max ? value : value.substring(0, max);
+    }
+}
