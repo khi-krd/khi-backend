@@ -51,7 +51,7 @@ public class RichPageSanitizer {
             "script", "style", "noscript", "template", "object", "embed", "applet",
             "form", "input", "button", "select", "option", "textarea", "math",
             "link", "meta", "base", "head", "title", "frame", "frameset", "canvas",
-            "audio", "video", "source", "track");
+            "audio", "source", "track");
 
     private static final Set<String> ALLOWED_TAGS = Set.of(
             "p", "h1", "h2", "h3", "h4", "h5", "h6", "br", "strong", "b", "em", "i", "u",
@@ -60,20 +60,37 @@ public class RichPageSanitizer {
             "table", "thead", "tbody", "tfoot", "tr", "th", "td",
             "colgroup", "col", "caption", "svg", "path",
             // Text formats (spec §4) — attributes checked by RichTextFormats.
-            "pre", "code", "s", "sup", "sub", "mark", "kbd", "abbr", "bdi", "dl", "dt", "dd");
+            "pre", "code", "s", "sup", "sub", "mark", "kbd", "abbr", "bdi", "dl", "dt", "dd",
+            // About blocks (spec §9).
+            "details", "summary", "nav", "video");
 
-    private static final Map<String, Set<String>> CLASSES = Map.of(
-            "span", Set.of("rc-img", "rc-img-cap", "rc-tip", "rc-card-badge"),
-            "section", Set.of("rc-sec"),
-            "div", Set.of("rc-video", "rc-cards", "rc-card-media", "rc-card-body", "rc-sec-body",
-                    "rc-cols", "rc-col", "rc-spacer", "rc-btns", "rc-callout", "rc-callout-body",
-                    "rc-tbox", "rc-free-item"),
-            "article", Set.of("rc-card"),
-            "h3", Set.of("rc-card-title"),
-            "p", Set.of("rc-card-text", "rc-lead", "rc-small", "rc-caption", "rc-tbox-title"),
-            "a", Set.of("rc-card-link", "rc-btn", "rc-card-btn"),
-            "svg", Set.of("rc-card-icon"),
-            "figure", Set.of("rt-figure", "rc-table"));
+    private static final Map<String, Set<String>> CLASSES = Map.ofEntries(
+            Map.entry("span", Set.of("rc-img", "rc-img-cap", "rc-tip", "rc-card-badge",
+                    "rc-tl-when", "rc-stat-num", "rc-stat-label", "rc-quote-name", "rc-quote-role",
+                    "rc-icon", "rc-icon-glyph", "rc-icon-sm", "rc-icon-md", "rc-icon-lg", "rc-icon-xl",
+                    "rc-logo", "rc-logo-empty", "rc-soc", "rc-soc-empty", "rc-soc-svg")),
+            Map.entry("section", Set.of("rc-sec")),
+            Map.entry("div", Set.of("rc-video", "rc-video-file", "rc-cards", "rc-card-media",
+                    "rc-card-body", "rc-sec-body", "rc-cols", "rc-col", "rc-spacer", "rc-btns",
+                    "rc-callout", "rc-callout-body", "rc-tbox", "rc-free-item",
+                    "rc-tl", "rc-tl-item", "rc-tl-head", "rc-stats", "rc-stat", "rc-faq", "rc-faq-a",
+                    "rc-logos", "rc-gallery", "rc-gal-empty", "rc-map", "rc-map-empty", "rc-social",
+                    "rc-shape", "rc-shape-rect", "rc-shape-circle", "rc-shape-line")),
+            Map.entry("article", Set.of("rc-card")),
+            Map.entry("h3", Set.of("rc-card-title")),
+            Map.entry("p", Set.of("rc-card-text", "rc-lead", "rc-small", "rc-caption", "rc-tbox-title",
+                    "rc-tl-title", "rc-toc-title", "rc-toc-empty")),
+            Map.entry("a", Set.of("rc-card-link", "rc-btn", "rc-card-btn", "rc-logo", "rc-gal-link",
+                    "rc-soc", "rc-icon", "rc-icon-sm", "rc-icon-md", "rc-icon-lg", "rc-icon-xl")),
+            Map.entry("svg", Set.of("rc-card-icon", "rc-soc-svg")),
+            Map.entry("figure", Set.of("rt-figure", "rc-table", "rc-quote", "rc-gal-item", "rc-gal-empty")),
+            Map.entry("figcaption", Set.of("rc-quote-who", "rc-gal-cap")),
+            Map.entry("blockquote", Set.of("rc-quote-text")),
+            Map.entry("details", Set.of("rc-faq-item")),
+            Map.entry("summary", Set.of("rc-faq-q")),
+            Map.entry("nav", Set.of("rc-toc")),
+            Map.entry("video", Set.of("rc-video-player")),
+            Map.entry("img", Set.of("rc-logo-img", "rc-gal-img", "rc-quote-photo")));
 
     // ── Vocabulary — mirrors schema.ts ────────────────────────────────────────
     private static final Set<String> LAYOUTS =
@@ -101,6 +118,19 @@ public class RichPageSanitizer {
     private static final Set<String> BUTTON_SIZES = Set.of("sm", "md", "lg");
     private static final Set<String> BUTTON_ICONS = Set.of("arrow", "download", "external", "phone", "mail");
     private static final Set<String> BUTTON_GROUP_ALIGNS = Set.of("start", "center", "end");
+    // About blocks (spec §9) — mirrors schema.ts.
+    private static final Set<String> SOCIAL_NETS = Set.of("facebook", "instagram", "whatsapp",
+            "youtube", "x", "telegram", "tiktok", "website", "email");
+    private static final Set<String> ICON_NAMES = Set.of("info", "success", "warning", "danger",
+            "note", "idea", "question", "star", "heart", "sparkles", "flag", "bell", "bookmark",
+            "megaphone", "chat", "book", "academic", "music", "camera", "film", "users", "home",
+            "globe", "map", "phone", "mail", "clock", "calendar", "gift", "trophy", "check", "x",
+            "minus", "plus", "arrow", "arrow-back");
+    private static final Set<String> ICON_SIZES = Set.of("sm", "md", "lg", "xl");
+    private static final Set<String> SHAPE_KINDS = Set.of("rect", "circle", "line");
+    private static final Set<String> STAT_COLS = Set.of("2", "3", "4");
+    private static final Set<String> STAT_DIGITS = Set.of("latin", "arabic");
+    private static final Set<String> GALLERY_COLS = Set.of("2", "3", "4");
     private static final Set<Double> TABLE_WIDTHS = Set.of(25.0, 33.0, 50.0, 66.0, 75.0, 100.0);
     private static final Pattern COL_WIDTH = Pattern.compile("^\\d{1,4}(?:\\.\\d{1,2})?(?:px|%)$");
     private static final Pattern SPAN = Pattern.compile("^\\d{1,2}$");
@@ -195,7 +225,33 @@ public class RichPageSanitizer {
                 if (!rel.isEmpty()) out.put("rel", String.join(" ", rel));
                 String title = in.get("title");
                 if (title != null && !title.isBlank()) out.put("title", truncate(title.trim(), 200));
-                if (classes.contains("rc-card-btn")) {
+                if (classes.contains("rc-soc")) {
+                    // Social link: net is validated, defaulted and — like
+                    // normalizeSocialItem — guessed from the href when "website".
+                    String net = in.get("data-net");
+                    if (net == null || !SOCIAL_NETS.contains(net)) net = "website";
+                    String safeHref = out.get("href");
+                    if ("website".equals(net) && safeHref != null) net = socialNetFromHref(safeHref);
+                    out.put("data-net", net);
+                    out.put("aria-label", net);
+                } else if (classes.contains("rc-icon")) {
+                    // Icon link: canonical class/data-icon/aria-label rebuilt
+                    // from the validated values (schema defaults bad → "star"/"md").
+                    String icon = in.get("data-icon");
+                    if (icon == null || !ICON_NAMES.contains(icon)) icon = "star";
+                    String size = "md";
+                    for (String c : classes) {
+                        if (c.startsWith("rc-icon-") && ICON_SIZES.contains(c.substring(8))) {
+                            size = c.substring(8);
+                            break;
+                        }
+                    }
+                    out.put("class", "rc-icon rc-icon-" + size);
+                    out.put("data-icon", icon);
+                    String ic = styleColor(in.get("style"), "--ic");
+                    if (!ic.isEmpty()) out.put("style", "--ic: " + ic + ";");
+                    out.put("aria-label", icon);
+                } else if (classes.contains("rc-card-btn")) {
                     // Card button: variant only — no size/icon/aria-label.
                     out.put("data-variant", oneOf(in.get("data-variant"), BUTTON_VARIANTS, "primary"));
                 } else if (classes.contains("rc-btn")) {
@@ -206,24 +262,39 @@ public class RichPageSanitizer {
                     if (icon != null && BUTTON_ICONS.contains(icon)) out.put("data-icon", icon);
                 } else {
                     String label = in.get("aria-label");
-                    if (label != null && classes.contains("rc-card-link")) {
+                    if (label != null && (classes.contains("rc-card-link")
+                            || classes.contains("rc-logo"))) {
                         out.put("aria-label", truncate(label, 300));
                     }
                 }
             }
             case "svg" -> {
-                // Icons exist inside a button link or, as rc-card-icon, a card.
+                // Icons exist inside a button link, a card, or a social link.
                 Element p = el.parent();
                 boolean inButton = p != null && p.normalName().equals("a")
                         && p.classNames().contains("rc-btn");
                 boolean inCard = classes.contains("rc-card-icon") && p != null
                         && p.normalName().equals("article")
                         && p.classNames().contains("rc-card");
-                if (!inButton && !inCard) {
+                boolean inSocial = classes.contains("rc-soc-svg") && p != null
+                        && p.normalName().equals("a")
+                        && p.classNames().contains("rc-soc");
+                if (!inButton && !inCard && !inSocial) {
                     el.unwrap();
                     return;
                 }
-                if (inCard) {
+                if (inSocial) {
+                    // Brand glyph: keep whichever paint mode the schema emitted.
+                    if ("currentColor".equals(in.get("fill"))) out.put("fill", "currentColor");
+                    if ("currentColor".equals(in.get("stroke"))) {
+                        out.put("fill", "none");
+                        out.put("stroke", "currentColor");
+                        String sw = in.get("stroke-width");
+                        if (sw != null && sw.matches("^\\d(?:\\.\\d)?$")) out.put("stroke-width", sw);
+                        if ("round".equals(in.get("stroke-linecap"))) out.put("stroke-linecap", "round");
+                        if ("round".equals(in.get("stroke-linejoin"))) out.put("stroke-linejoin", "round");
+                    }
+                } else if (inCard) {
                     String icon = in.get("data-icon");
                     if (icon != null && BUTTON_ICONS.contains(icon)) {
                         out.put("class", "rc-card-icon");
@@ -231,12 +302,14 @@ public class RichPageSanitizer {
                     }
                 }
                 out.put("viewBox", "0 0 24 24");
-                out.put("fill", "none");
-                out.put("stroke", "currentColor");
-                out.put("stroke-width", "2");
-                out.put("stroke-linecap", "round");
-                out.put("stroke-linejoin", "round");
                 out.put("aria-hidden", "true");
+                if (!inSocial) {
+                    out.put("fill", "none");
+                    out.put("stroke", "currentColor");
+                    out.put("stroke-width", "2");
+                    out.put("stroke-linecap", "round");
+                    out.put("stroke-linejoin", "round");
+                }
             }
             case "path" -> {
                 Element p = el.parent();
@@ -249,8 +322,11 @@ public class RichPageSanitizer {
                 boolean inCardIcon = gp != null && gp.normalName().equals("article")
                         && gp.classNames().contains("rc-card")
                         && p != null && p.classNames().contains("rc-card-icon");
+                boolean inSocialIcon = p != null && p.classNames().contains("rc-soc-svg")
+                        && gp != null && gp.normalName().equals("a")
+                        && gp.classNames().contains("rc-soc");
                 if (p == null || !p.normalName().equals("svg")
-                        || (!inButton && !inCardIcon)
+                        || (!inButton && !inCardIcon && !inSocialIcon)
                         || d == null || d.isBlank() || d.length() > 500) {
                     el.remove();
                     return;
@@ -275,15 +351,40 @@ public class RichPageSanitizer {
                 String loading = in.get("loading");
                 out.put("loading", "eager".equals(loading) ? "eager" : "lazy");
                 out.put("decoding", "async");
+                if ("true".equals(in.get("data-decorative"))) out.put("data-decorative", "true");
             }
             case "span" -> {
-                if (classes.contains("rc-img")) {
+                if (classes.contains("rc-icon")) {
+                    // Icon glyph host (non-link): canonical class/data-icon,
+                    // role=img and aria-label=icon name — schema rebuilds all.
+                    String icon = in.get("data-icon");
+                    if (icon == null || !ICON_NAMES.contains(icon)) icon = "star";
+                    String size = "md";
+                    for (String c : classes) {
+                        if (c.startsWith("rc-icon-") && ICON_SIZES.contains(c.substring(8))) {
+                            size = c.substring(8);
+                            break;
+                        }
+                    }
+                    out.put("class", "rc-icon rc-icon-" + size);
+                    out.put("data-icon", icon);
+                    String ic = styleColor(in.get("style"), "--ic");
+                    if (!ic.isEmpty()) out.put("style", "--ic: " + ic + ";");
+                    out.put("role", "img");
+                    out.put("aria-label", icon);
+                } else if (classes.contains("rc-icon-glyph")) {
+                    out.put("aria-hidden", "true");
+                } else if (classes.contains("rc-img")) {
                     imageAttributes(in, out);
                 } else if (classes.contains("rc-tip")) {
                     out.remove("class");
                     RichTextFormats.tooltip(in, out);
                 } else if (!classes.contains("rc-img-cap")) {
                     RichTextFormats.inlineAttributes(in, textStyle(in.get("style")), out);
+                    if (classes.contains("rc-logo")) {
+                        String label = in.get("aria-label");
+                        if (label != null) out.put("aria-label", truncate(label, 300));
+                    }
                 }
             }
             case "u" -> RichTextFormats.underline(in, out);
@@ -315,14 +416,27 @@ public class RichPageSanitizer {
             }
             case "div" -> {
                 if (classes.contains("rc-video")) {
-                    String provider = in.get("data-provider");
-                    String id = in.get("data-id");
-                    if (!isValidVideo(provider, id)) {
-                        el.remove();
-                        return;
+                    // File mode wins (schema parseHTML reads data-file on any
+                    // rc-video); otherwise provider/id must be valid.
+                    String file = in.get("data-file");
+                    if (isSafeImageSrc(file)) {
+                        out.put("data-file", file.trim());
+                        String poster = in.get("data-poster");
+                        if (isSafeImageSrc(poster)) out.put("data-poster", poster.trim());
+                        if ("true".equals(in.get("data-autoplay"))) out.put("data-autoplay", "true");
+                    } else {
+                        String provider = in.get("data-provider");
+                        String id = in.get("data-id");
+                        if (!isValidVideo(provider, id)) {
+                            el.remove();
+                            return;
+                        }
+                        out.put("data-provider", provider);
+                        out.put("data-id", id);
+                        String poster = in.get("data-poster");
+                        if (isSafeImageSrc(poster)) out.put("data-poster", poster.trim());
+                        if ("true".equals(in.get("data-autoplay"))) out.put("data-autoplay", "true");
                     }
-                    out.put("data-provider", provider);
-                    out.put("data-id", id);
                 } else if (classes.contains("rc-cards")) {
                     out.put("data-columns", fmt(clamp(in.get("data-columns"), 1, 4, 3, 0)));
                     out.put("data-image", oneOf(in.get("data-image"), CARD_IMAGE, "top"));
@@ -350,6 +464,59 @@ public class RichPageSanitizer {
                     out.put("data-align", oneOf(in.get("data-align"), BUTTON_GROUP_ALIGNS, "start"));
                 } else if (classes.contains("rc-callout")) {
                     RichTextFormats.callout(in, out);
+                } else if (classes.contains("rc-stats")) {
+                    String cols = in.get("data-cols");
+                    if (cols != null && STAT_COLS.contains(cols)) out.put("data-cols", cols);
+                    String digits = in.get("data-digits");
+                    if (digits != null && STAT_DIGITS.contains(digits)) out.put("data-digits", digits);
+                } else if (classes.contains("rc-logos")) {
+                    if ("false".equals(in.get("data-gray"))) out.put("data-gray", "false");
+                    if ("grid".equals(in.get("data-mobile"))) out.put("data-mobile", "grid");
+                } else if (classes.contains("rc-gallery")) {
+                    String cols = in.get("data-cols");
+                    if (cols != null && GALLERY_COLS.contains(cols)) out.put("data-cols", cols);
+                    if ("scroll".equals(in.get("data-mobile"))) out.put("data-mobile", "scroll");
+                    // Schema always emits data-lightbox (default false).
+                    out.put("data-lightbox", "true".equals(in.get("data-lightbox")) ? "true" : "false");
+                } else if (classes.contains("rc-faq")) {
+                    if ("true".equals(in.get("data-first"))) out.put("data-first", "true");
+                } else if (classes.contains("rc-map")) {
+                    // Provider is derived from the iframe src — mirrors parseMapUrl.
+                    for (Element child : el.children()) {
+                        if (child.normalName().equals("iframe")) {
+                            String provider = mapEmbedProvider(child.attr("src"));
+                            if (provider != null) out.put("data-provider", provider);
+                            break;
+                        }
+                    }
+                } else if (classes.contains("rc-shape")) {
+                    // Canonical: one kind class, aria-hidden, --sc/--sb/--so.
+                    String kind = "rect";
+                    for (String k : SHAPE_KINDS) {
+                        if (classes.contains("rc-shape-" + k)) { kind = k; break; }
+                    }
+                    out.put("class", "rc-shape rc-shape-" + kind);
+                    out.put("aria-hidden", "true");
+                    Map<String, String> decls = declarations(in.get("style"));
+                    StringBuilder style = new StringBuilder();
+                    String sc = decls.get("--sc");
+                    String sb = decls.get("--sb");
+                    String so = decls.get("--so");
+                    if (sc != null && RichTextFormats.isCssColor(sc)) style.append("--sc: ").append(sc).append("; ");
+                    if (sb != null && RichTextFormats.isCssColor(sb)) style.append("--sb: ").append(sb).append("; ");
+                    if (so != null) {
+                        try {
+                            double opacity = Double.parseDouble(so.trim());
+                            // schema: opacity 5–100 → --so 0.05–1, emitted < 1.
+                            if (opacity >= 0.05 && opacity < 1) {
+                                style.append("--so: ").append(so.trim()).append(";");
+                            }
+                        } catch (NumberFormatException ignored) { }
+                    }
+                    if (style.length() > 0) {
+                        String s = style.toString().trim();
+                        out.put("style", s.endsWith(";") ? s : s + ";");
+                    }
                 }
             }
             case "section" -> {
@@ -368,21 +535,79 @@ public class RichPageSanitizer {
                 String id = parent == null ? null : parent.attr("data-id");
                 boolean inPlayer = parent != null && parent.normalName().equals("div")
                         && parent.classNames().contains("rc-video") && isValidVideo(provider, id);
-                if (!inPlayer) {
+                if (inPlayer) {
+                    // videoEmbedSrcAuto: autoplay adds provider-specific params.
+                    boolean autoplay = "true".equals(parent.attr("data-autoplay"));
+                    String base = "vimeo".equals(provider)
+                            ? "https://player.vimeo.com/video/" + id
+                            : "https://www.youtube-nocookie.com/embed/" + id;
+                    if (autoplay) {
+                        base += "vimeo".equals(provider)
+                                ? "?autoplay=1&muted=1&loop=1"
+                                : "?autoplay=1&mute=1&loop=1&playlist=" + id;
+                    }
+                    out.put("src", base);
+                    String title = in.get("title");
+                    out.put("title", title == null || title.isBlank()
+                            ? ("vimeo".equals(provider) ? "Vimeo" : "YouTube")
+                            : truncate(title, 300));
+                    out.put("loading", "lazy");
+                    out.put("allow", IFRAME_ALLOW);
+                    out.put("allowfullscreen", "true");
+                    out.put("referrerpolicy", "strict-origin-when-cross-origin");
+                    break;
+                }
+                // Map embed inside div.rc-map — src must parse as a real embed.
+                boolean inMap = parent != null && parent.normalName().equals("div")
+                        && parent.classNames().contains("rc-map");
+                String mapSrc = in.get("src");
+                if (!inMap || mapEmbedProvider(mapSrc) == null || !isSafeMapSrc(mapSrc)) {
                     el.remove();
                     return;
                 }
-                out.put("src", "vimeo".equals(provider)
-                        ? "https://player.vimeo.com/video/" + id
-                        : "https://www.youtube-nocookie.com/embed/" + id);
-                String title = in.get("title");
-                out.put("title", title == null || title.isBlank()
-                        ? ("vimeo".equals(provider) ? "Vimeo" : "YouTube")
-                        : truncate(title, 300));
+                out.put("src", mapSrc.trim());
+                String mTitle = in.get("title");
+                out.put("title", mTitle == null || mTitle.isBlank() ? "Map" : truncate(mTitle, 300));
                 out.put("loading", "lazy");
-                out.put("allow", IFRAME_ALLOW);
                 out.put("allowfullscreen", "true");
                 out.put("referrerpolicy", "strict-origin-when-cross-origin");
+            }
+            case "video" -> {
+                // File-mode player: only inside div.rc-video, safe src/poster.
+                // Attrs rebuilt to the schema's canonical set/order.
+                Element parent = el.parent();
+                boolean inPlayer = parent != null && parent.normalName().equals("div")
+                        && parent.classNames().contains("rc-video");
+                String src = in.get("src");
+                if (!inPlayer || !isSafeImageSrc(src)) {
+                    el.remove();
+                    return;
+                }
+                out.put("class", "rc-video-player");
+                out.put("controls", "true");
+                out.put("preload", "metadata");
+                out.put("playsinline", "true");
+                out.put("src", src.trim());
+                String poster = in.get("poster");
+                if (isSafeImageSrc(poster)) out.put("poster", poster.trim());
+                boolean autoplay = "true".equals(parent.attr("data-autoplay"))
+                        || in.get("autoplay") != null;
+                if (autoplay) {
+                    out.put("autoplay", "true");
+                    out.put("muted", "true");
+                    out.put("loop", "true");
+                }
+            }
+            case "nav" -> {
+                if (classes.contains("rc-toc")) {
+                    double from = clamp(in.get("data-from"), 1, 6, 2, 0);
+                    double to = clamp(in.get("data-to"), 1, 6, 3, 0);
+                    if (from > to) { double tmp = from; from = to; to = tmp; }
+                    out.put("data-from", fmt(from));
+                    out.put("data-to", fmt(to));
+                    String title = in.get("data-title");
+                    if (title != null && !title.isBlank()) out.put("data-title", truncate(title, 120));
+                }
             }
             case "p", "h1", "h2", "h3", "h4", "h5", "h6" -> {
                 RichTextFormats.blockAttributes(in, textAlign(in.get("style")), out);
@@ -787,6 +1012,63 @@ public class RichPageSanitizer {
         if ("youtube".equals(provider)) return YOUTUBE_ID.matcher(id).matches();
         if ("vimeo".equals(provider)) return VIMEO_ID.matcher(id).matches();
         return false;
+    }
+
+    // ── About blocks: maps, style props ───────────────────────────────────────
+
+    /**
+     * schema.ts parseMapUrl: https only; Google Maps embed URLs on any
+     * *.google.com host, OpenStreetMap /export/embed URLs.
+     */
+    static String mapEmbedProvider(String src) {
+        if (src == null) return null;
+        String s = src.trim();
+        java.net.URI uri;
+        try {
+            uri = new java.net.URI(s);
+        } catch (java.net.URISyntaxException e) {
+            return null;
+        }
+        if (!"https".equalsIgnoreCase(uri.getScheme())) return null;
+        String host = uri.getHost() == null ? "" : uri.getHost().toLowerCase();
+        String path = uri.getPath() == null ? "" : uri.getPath();
+        String query = uri.getQuery() == null ? "" : uri.getQuery();
+        if ((host.equals("google.com") || host.endsWith(".google.com"))
+                && (path.startsWith("/maps/embed")
+                || (path.startsWith("/maps") && query.contains("output=embed")))) {
+            return "google";
+        }
+        if ((host.equals("openstreetmap.org") || host.equals("www.openstreetmap.org"))
+                && path.startsWith("/export/embed")) {
+            return "osm";
+        }
+        return null;
+    }
+
+    /** A map iframe src is safe only when it parses as a real embed URL. */
+    static boolean isSafeMapSrc(String src) {
+        return mapEmbedProvider(src) != null;
+    }
+
+    /** schema.ts socialNetFromHref — guesses the network from a profile URL. */
+    static String socialNetFromHref(String href) {
+        String h = href.toLowerCase();
+        if (h.contains("facebook.com") || h.contains("fb.com")) return "facebook";
+        if (h.contains("instagram.com")) return "instagram";
+        if (h.contains("wa.me") || h.contains("whatsapp.com")) return "whatsapp";
+        if (h.contains("youtube.com") || h.contains("youtu.be")) return "youtube";
+        if (h.contains("x.com") || h.contains("twitter.com")) return "x";
+        if (h.contains("t.me") || h.contains("telegram.")) return "telegram";
+        if (h.contains("tiktok.com")) return "tiktok";
+        if (h.startsWith("mailto:")) return "email";
+        return "website";
+    }
+
+    /** One custom property out of an inline style, if it is a CSS colour. */
+    private static String styleColor(String style, String prop) {
+        if (style == null) return "";
+        String v = declarations(style).get(prop);
+        return v != null && RichTextFormats.isCssColor(v) ? v : "";
     }
 
     // ── Small helpers ─────────────────────────────────────────────────────────

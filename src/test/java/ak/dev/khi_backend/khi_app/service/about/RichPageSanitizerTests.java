@@ -227,4 +227,60 @@ class RichPageSanitizerTests {
         assertThat(RichPageSettings.normalize("not json")).isNull();
         assertThat(RichPageSettings.normalize(java.util.Map.of("v", 1, "styles", java.util.Map.of()))).isNull();
     }
+
+    @Test
+    void aboutBlocksKeepValidatedAttributes() {
+        String out = sanitizer.sanitize(
+                "<div class=\"rc-stats\" data-cols=\"5\" data-digits=\"bad\"><div class=\"rc-stat\">"
+                        + "<span class=\"rc-stat-num\" data-digits=\"arabic\">2024</span>"
+                        + "<span class=\"rc-stat-label\">Years</span></div></div>"
+                        + "<div class=\"rc-logos\" data-gray=\"false\" data-mobile=\"grid\">"
+                        + "<a class=\"rc-logo\" href=\"https://x.test\" aria-label=\"L\"><img class=\"rc-logo-img\" src=\"https://cdn.test/a.png\" alt=\"\"></a></div>"
+                        + "<div class=\"rc-gallery\" data-cols=\"9\" data-mobile=\"scroll\" data-lightbox=\"yes\">"
+                        + "<figure class=\"rc-gal-item\"><a class=\"rc-gal-link\" href=\"https://cdn.test/a.png\"><img class=\"rc-gal-img\" src=\"https://cdn.test/a.png\" alt=\"\"></a></figure></div>"
+                        + "<div class=\"rc-map\" data-provider=\"evil\">"
+                        + "<iframe src=\"https://www.google.com/maps/embed?pb=x\" title=\"M\" allowfullscreen></iframe></div>"
+                        + "<div class=\"rc-social\"><a class=\"rc-soc\" data-net=\"evil\" href=\"https://x.test\">"
+                        + "<svg class=\"rc-soc-svg\" viewBox=\"0 0 24 24\" fill=\"currentColor\"><path d=\"M1 2\"/></svg></a></div>"
+                        + "<span class=\"rc-icon rc-icon-lg\" data-icon=\"skull\" role=\"img\" aria-label=\"bad\" style=\"--ic: red; color: red\"></span>"
+                        + "<div class=\"rc-shape rc-shape-circle\" style=\"--sc: #f00; --sb: url(x); top:0\" aria-hidden=\"true\"></div>"
+                        + "<nav class=\"rc-toc\" data-from=\"9\" data-to=\"2\" data-title=\"T\"></nav>"
+                        + "<div class=\"rc-faq\" data-first=\"true\"><details class=\"rc-faq-item\" open=\"\">"
+                        + "<summary class=\"rc-faq-q\">Q?</summary><div class=\"rc-faq-a\"><p>A</p></div></details></div>");
+        assertThat(out)
+                .contains("<div class=\"rc-stats\">")
+                .contains("<span class=\"rc-stat-num\">2024</span>")
+                .contains("<div class=\"rc-logos\" data-gray=\"false\" data-mobile=\"grid\">")
+                .contains("<div class=\"rc-gallery\" data-mobile=\"scroll\" data-lightbox=\"false\">")
+                .contains("<div class=\"rc-map\" data-provider=\"google\">")
+                .contains("<iframe src=\"https://www.google.com/maps/embed?pb=x\"")
+                .contains("<a class=\"rc-soc\" href=\"https://x.test\" data-net=\"website\" aria-label=\"website\">")
+                .contains("fill=\"currentColor\"")
+                .contains("<span class=\"rc-icon rc-icon-lg\" data-icon=\"star\" role=\"img\" aria-label=\"star\">")
+                .contains("<div class=\"rc-shape rc-shape-circle\" aria-hidden=\"true\" style=\"--sc: #f00;\">")
+                .contains("<nav class=\"rc-toc\" data-from=\"2\" data-to=\"6\" data-title=\"T\">")
+                .contains("<div class=\"rc-faq\" data-first=\"true\">")
+                .doesNotContain("data-icon=\"skull\"").doesNotContain("evil").doesNotContain("top:0")
+                .doesNotContain("--sb").doesNotContain("--ic").doesNotContain("data-cols=\"5\"")
+                .doesNotContain("data-digits=\"bad\"");
+    }
+
+    @Test
+    void aboutBlocksDropInvalidMediaAndMapSources() {
+        String out = sanitizer.sanitize(
+                "<div class=\"rc-map\" data-provider=\"google\">"
+                        + "<iframe src=\"https://evil.test/embed\" title=\"x\"></iframe></div>"
+                        + "<div class=\"rc-video rc-video-file\" data-file=\"javascript:x\" data-poster=\"https://cdn.test/p.png\">"
+                        + "<video class=\"rc-video-player\" src=\"javascript:x\" poster=\"javascript:y\" controls></video></div>"
+                        + "<div class=\"rc-video rc-video-file\" data-file=\"https://cdn.test/v.mp4\" data-autoplay=\"true\">"
+                        + "<video class=\"rc-video-player\" src=\"https://cdn.test/v.mp4\" autoplay muted></video></div>"
+                        + "<nav class=\"rc-toc\" data-from=\"x\" data-to=\"99\"></nav>");
+        assertThat(out)
+                .contains("<div class=\"rc-map\"></div>")
+                .doesNotContain("evil.test")
+                .doesNotContain("javascript")
+                .contains("<div class=\"rc-video rc-video-file\" data-file=\"https://cdn.test/v.mp4\" data-autoplay=\"true\">")
+                .contains("<video class=\"rc-video-player\" controls=\"true\" preload=\"metadata\" playsinline=\"true\" src=\"https://cdn.test/v.mp4\" autoplay=\"true\" muted=\"true\" loop=\"true\">")
+                .contains("<nav class=\"rc-toc\" data-from=\"2\" data-to=\"6\">");
+    }
 }
