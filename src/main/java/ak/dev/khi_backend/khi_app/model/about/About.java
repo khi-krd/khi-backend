@@ -143,6 +143,17 @@ public class About {
     private String richPublishedBy;
 
     /**
+     * Text styles of the draft (JSON, see RichPageSettings) — versioned and
+     * published together with the draft documents. {@code null} = none set.
+     */
+    @Column(name = "rich_draft_settings", columnDefinition = "TEXT")
+    private String richDraftSettings;
+
+    /** Text styles visitors see (copied from the draft on publish). */
+    @Column(name = "rich_settings", columnDefinition = "TEXT")
+    private String richSettings;
+
+    /**
      * Structured stats — array of {labelCkb, labelKmr, value}.
      * Stored as JSONB so the order and shape are preserved.
      */

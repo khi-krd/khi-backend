@@ -58,6 +58,10 @@ public class AboutPageVersion {
     @Column(name = "rich_body_kmr", columnDefinition = "TEXT")
     private String richBodyKmr;
 
+    /** The text styles (JSON) that went with these documents, or null. */
+    @Column(name = "settings", columnDefinition = "TEXT")
+    private String settings;
+
     /** Whether the page was published at the moment this snapshot was taken. */
     @Column(name = "rich_published", nullable = false)
     private boolean richPublished;

@@ -125,6 +125,8 @@ public class AboutDTOs {
 
         /** Public page shows the rich documents instead of the old sections. */
         private boolean richPublished;
+        /** Published text styles (spec §4.5), or null. */
+        private java.util.Map<String, Object> richSettings;
 
         /**
          * Featured state — read-only here. Write it through
@@ -183,6 +185,7 @@ public class AboutDTOs {
         private String createdAt;
         private String richBodyCkb;
         private String richBodyKmr;
+        private java.util.Map<String, Object> settings;
     }
 
     /** Designer draft write — autosave or "Save draft". */
@@ -194,6 +197,8 @@ public class AboutDTOs {
         /** {@code null} keeps that language's stored draft; {@code ""} empties it. */
         private String richBodyCkb;
         private String richBodyKmr;
+        /** Text styles; {@code null} keeps the stored ones. */
+        private java.util.Map<String, Object> settings;
         /** The draft revision the editor started from; an older one is refused (409). */
         private Long baseRevision;
         /** {@code true} = "Save draft" (always a version); otherwise an autosave. */
@@ -222,6 +227,7 @@ public class AboutDTOs {
     public static class RichDraftResponse {
         private String richBodyCkb;
         private String richBodyKmr;
+        private java.util.Map<String, Object> settings;
         private long revision;
         private String updatedAt;
         private String updatedBy;

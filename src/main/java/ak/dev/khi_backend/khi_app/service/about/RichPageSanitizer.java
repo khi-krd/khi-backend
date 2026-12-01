@@ -58,17 +58,21 @@ public class RichPageSanitizer {
             "a", "ul", "ol", "li", "blockquote", "hr", "span", "img", "div", "article",
             "iframe", "figure", "figcaption", "section",
             "table", "thead", "tbody", "tfoot", "tr", "th", "td",
-            "colgroup", "col", "caption", "svg", "path");
+            "colgroup", "col", "caption", "svg", "path",
+            // Text formats (spec §4) — attributes checked by RichTextFormats.
+            "pre", "code", "s", "sup", "sub", "mark", "kbd", "abbr", "bdi", "dl", "dt", "dd");
 
     private static final Map<String, Set<String>> CLASSES = Map.of(
-            "span", Set.of("rc-img", "rc-img-cap"),
+            "span", Set.of("rc-img", "rc-img-cap", "rc-tip", "rc-card-badge"),
             "section", Set.of("rc-sec"),
             "div", Set.of("rc-video", "rc-cards", "rc-card-media", "rc-card-body", "rc-sec-body",
-                    "rc-cols", "rc-col", "rc-spacer", "rc-btns"),
+                    "rc-cols", "rc-col", "rc-spacer", "rc-btns", "rc-callout", "rc-callout-body",
+                    "rc-tbox"),
             "article", Set.of("rc-card"),
             "h3", Set.of("rc-card-title"),
-            "p", Set.of("rc-card-text"),
-            "a", Set.of("rc-card-link", "rc-btn"),
+            "p", Set.of("rc-card-text", "rc-lead", "rc-small", "rc-caption", "rc-tbox-title"),
+            "a", Set.of("rc-card-link", "rc-btn", "rc-card-btn"),
+            "svg", Set.of("rc-card-icon"),
             "figure", Set.of("rt-figure", "rc-table"));
 
     // ── Vocabulary — mirrors schema.ts ────────────────────────────────────────
@@ -79,7 +83,10 @@ public class RichPageSanitizer {
     private static final Set<String> CARD_IMAGE = Set.of("top", "side");
     private static final Set<String> CARD_VARIANTS = Set.of("border", "shadow", "plain");
     private static final Set<String> CARD_RATIOS = Set.of("1:1", "4:3", "16:9", "original");
-    private static final Set<String> TEXT_ALIGNS = Set.of("left", "right", "center", "justify");
+    private static final Set<String> CARD_LAYOUTS = Set.of("grid", "carousel");
+    private static final Set<String> CARD_HOVERS = Set.of("none", "lift", "zoom", "border");
+    private static final Set<String> TEXT_BOX_STYLES = Set.of("note", "info", "success", "warning", "tip");
+    private static final Set<String> TEXT_ALIGNS = Set.of("start", "end", "left", "right", "center", "justify");
     private static final Set<String> SECTION_KINDS = Set.of("text", "free");
     private static final Set<String> SECTION_WIDTHS = Set.of("reading", "wide", "full");
     private static final Set<String> SECTION_PADS = Set.of("s", "m", "l", "xl");
@@ -188,7 +195,10 @@ public class RichPageSanitizer {
                 if (!rel.isEmpty()) out.put("rel", String.join(" ", rel));
                 String title = in.get("title");
                 if (title != null && !title.isBlank()) out.put("title", truncate(title.trim(), 200));
-                if (classes.contains("rc-btn")) {
+                if (classes.contains("rc-card-btn")) {
+                    // Card button: variant only — no size/icon/aria-label.
+                    out.put("data-variant", oneOf(in.get("data-variant"), BUTTON_VARIANTS, "primary"));
+                } else if (classes.contains("rc-btn")) {
                     // Button block: only the schema's data-* set survives.
                     out.put("data-variant", oneOf(in.get("data-variant"), BUTTON_VARIANTS, "primary"));
                     out.put("data-size", oneOf(in.get("data-size"), BUTTON_SIZES, "md"));
@@ -202,12 +212,23 @@ public class RichPageSanitizer {
                 }
             }
             case "svg" -> {
-                // Icons exist only inside a button link; anywhere else unwrap.
+                // Icons exist inside a button link or, as rc-card-icon, a card.
                 Element p = el.parent();
-                if (p == null || !p.normalName().equals("a")
-                        || !p.classNames().contains("rc-btn")) {
+                boolean inButton = p != null && p.normalName().equals("a")
+                        && p.classNames().contains("rc-btn");
+                boolean inCard = classes.contains("rc-card-icon") && p != null
+                        && p.normalName().equals("article")
+                        && p.classNames().contains("rc-card");
+                if (!inButton && !inCard) {
                     el.unwrap();
                     return;
+                }
+                if (inCard) {
+                    String icon = in.get("data-icon");
+                    if (icon != null && BUTTON_ICONS.contains(icon)) {
+                        out.put("class", "rc-card-icon");
+                        out.put("data-icon", icon);
+                    }
                 }
                 out.put("viewBox", "0 0 24 24");
                 out.put("fill", "none");
@@ -221,11 +242,15 @@ public class RichPageSanitizer {
                 Element p = el.parent();
                 Element gp = p == null ? null : p.parent();
                 String d = in.get("d");
-                // Icons live inside a button link only — a path anywhere else
-                // would survive an svg unwrap, so drop it outright.
+                // Icons live inside a button link or a card icon — a path
+                // anywhere else would survive an svg unwrap, so drop it.
+                boolean inButton = gp != null && gp.normalName().equals("a")
+                        && gp.classNames().contains("rc-btn");
+                boolean inCardIcon = gp != null && gp.normalName().equals("article")
+                        && gp.classNames().contains("rc-card")
+                        && p != null && p.classNames().contains("rc-card-icon");
                 if (p == null || !p.normalName().equals("svg")
-                        || gp == null || !gp.normalName().equals("a")
-                        || !gp.classNames().contains("rc-btn")
+                        || (!inButton && !inCardIcon)
                         || d == null || d.isBlank() || d.length() > 500) {
                     el.remove();
                     return;
@@ -254,9 +279,38 @@ public class RichPageSanitizer {
             case "span" -> {
                 if (classes.contains("rc-img")) {
                     imageAttributes(in, out);
+                } else if (classes.contains("rc-tip")) {
+                    out.remove("class");
+                    RichTextFormats.tooltip(in, out);
                 } else if (!classes.contains("rc-img-cap")) {
-                    String style = textStyle(in.get("style"));
-                    if (!style.isEmpty()) out.put("style", style);
+                    RichTextFormats.inlineAttributes(in, textStyle(in.get("style")), out);
+                }
+            }
+            case "u" -> RichTextFormats.underline(in, out);
+            case "mark" -> RichTextFormats.highlight(in, out);
+            case "abbr" -> {
+                String title = in.get("title");
+                if (title != null && !title.isBlank()) out.put("title", truncate(title.trim(), 200));
+            }
+            case "bdi" -> out.put("dir", "rtl".equals(in.get("dir")) ? "rtl" : "ltr");
+            case "blockquote" -> {
+                String v = RichTextFormats.oneOf(in.get("data-variant"), RichTextFormats.QUOTES);
+                if (v != null) out.put("data-variant", v);
+            }
+            case "hr" -> RichTextFormats.divider(in, out);
+            case "ul" -> RichTextFormats.list(in, false, out);
+            case "ol" -> RichTextFormats.list(in, true, out);
+            case "li" -> {
+                String check = RichTextFormats.oneOf(in.get("data-check"), RichTextFormats.CHECKS);
+                if (check != null) out.put("data-check", check);
+            }
+            case "pre" -> {
+                if ("plain".equals(in.get("data-variant"))) out.put("data-variant", "plain");
+            }
+            case "code" -> {
+                String cls = in.get("class");
+                if (cls != null && RichTextFormats.CODE_LANGUAGE.matcher(cls.trim()).matches()) {
+                    out.put("class", cls.trim());
                 }
             }
             case "div" -> {
@@ -274,6 +328,15 @@ public class RichPageSanitizer {
                     out.put("data-image", oneOf(in.get("data-image"), CARD_IMAGE, "top"));
                     out.put("data-variant", oneOf(in.get("data-variant"), CARD_VARIANTS, "border"));
                     out.put("data-ratio", oneOf(in.get("data-ratio"), CARD_RATIOS, "4:3"));
+                    String layout = oneOf(in.get("data-layout"), CARD_LAYOUTS, "grid");
+                    if (!"grid".equals(layout)) out.put("data-layout", layout);
+                    String hover = oneOf(in.get("data-hover"), CARD_HOVERS, "none");
+                    if (!"none".equals(hover)) out.put("data-hover", hover);
+                } else if (classes.contains("rc-tbox")) {
+                    out.put("class", "rc-tbox");
+                    out.put("data-tbox", oneOf(in.get("data-tbox"), TEXT_BOX_STYLES, "note"));
+                    String title = in.get("data-title");
+                    if (title != null && !title.isBlank()) out.put("data-title", truncate(title, 120));
                 } else if (classes.contains("rc-cols")) {
                     columnsAttributes(in, out);
                 } else if (classes.contains("rc-spacer")) {
@@ -283,6 +346,8 @@ public class RichPageSanitizer {
                     out.put("style", "--h: " + h + "rem;");
                 } else if (classes.contains("rc-btns")) {
                     out.put("data-align", oneOf(in.get("data-align"), BUTTON_GROUP_ALIGNS, "start"));
+                } else if (classes.contains("rc-callout")) {
+                    RichTextFormats.callout(in, out);
                 }
             }
             case "section" -> {
@@ -317,9 +382,9 @@ public class RichPageSanitizer {
                 out.put("allowfullscreen", "true");
                 out.put("referrerpolicy", "strict-origin-when-cross-origin");
             }
-            case "p", "h2", "h3" -> {
-                String align = textAlign(in.get("style"));
-                if (align != null) out.put("style", "text-align: " + align + ";");
+            case "p", "h1", "h2", "h3", "h4", "h5", "h6" -> {
+                RichTextFormats.blockAttributes(in, textAlign(in.get("style")), out);
+                if (tag.startsWith("h")) RichTextFormats.headingLook(in, tag, out);
             }
             case "figure" -> {
                 if (classes.contains("rt-figure")) {
@@ -579,19 +644,22 @@ public class RichPageSanitizer {
 
     // ── Text styles (existing editor: font size / colour / family) ────────────
 
-    private static String textStyle(String style) {
-        if (style == null) return "";
-        Map<String, String> decls = declarations(style);
+    /** The old editor's colour / size / family declarations that are safe to keep. */
+    private static List<String> textStyle(String style) {
         List<String> kept = new ArrayList<>();
+        if (style == null) return kept;
+        Map<String, String> decls = declarations(style);
         String family = decls.get("font-family");
         if (family != null && FONT_FAMILY.matcher(family).matches()) kept.add("font-family: " + family + ";");
         String size = decls.get("font-size");
         if (size != null && isSafeFontSize(size)) kept.add("font-size: " + size + ";");
         String color = decls.get("color");
         if (color != null && (HEX_COLOR.matcher(color).matches() || RGB_COLOR.matcher(color).matches())) {
+            kept.add("color: " + color + ";"); // as written (old content stays byte-identical)
+        } else if (color != null && color.matches("^var\\(--rc-c-[a-z-]+\\)$") && RichTextFormats.isCssColor(color)) {
             kept.add("color: " + color + ";");
         }
-        return String.join(" ", kept);
+        return kept;
     }
 
     private static boolean isSafeFontSize(String value) {

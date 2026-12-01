@@ -269,10 +269,11 @@ public class AboutService {
     }
 
     /**
-     * Restoring copies the snapshot into the DRAFT and records a new RESTORE
-     * row — nothing is ever deleted, and visitors keep seeing the published
-     * page until the admin publishes. The draft being replaced is kept as a
-     * DISCARD row first unless the newest version already holds it.
+     * Restoring copies the snapshot (documents + text styles) into the DRAFT
+     * and records a new RESTORE row — nothing is ever deleted, and visitors
+     * keep seeing the published page until the admin publishes. The draft
+     * being replaced is kept as a DISCARD row first unless the newest version
+     * already holds it.
      */
     @Transactional
     public RichDraftResponse restoreRichVersion(Long aboutId, Long versionId) {
@@ -280,13 +281,14 @@ public class AboutService {
         About about = findAboutForUpdate(aboutId);
 
         keepDraftBeforeReplacing(about);
-        String ckb = resanitize(version.getRichBodyCkb());
-        String kmr = resanitize(version.getRichBodyKmr());
-        setDraft(about, ckb, kmr);
+        Draft restored = new Draft(
+                resanitize(version.getRichBodyCkb()),
+                resanitize(version.getRichBodyKmr()),
+                RichPageSettings.normalize(version.getSettings()));
+        setDraft(about, restored);
 
         About saved = aboutRepository.save(about);
-        AboutPageVersion restored = recordVersion(saved, AboutPageVersion.Kind.RESTORE, ckb, kmr);
-        return toDraftResponse(saved, idOf(restored));
+        return toDraftResponse(saved, idOf(recordVersion(saved, AboutPageVersion.Kind.RESTORE, restored)));
     }
 
     // ============================================================
@@ -296,6 +298,13 @@ public class AboutService {
 
     /** An autosave writes a version only when the newest one is at least this old. */
     static final Duration AUTOSAVE_CHECKPOINT = Duration.ofMinutes(10);
+
+    /** The two documents and the text styles (JSON or null) — what a version holds. */
+    record Draft(String ckb, String kmr, String settings) {
+        boolean sameAs(Draft o) {
+            return ckb.equals(o.ckb) && kmr.equals(o.kmr) && Objects.equals(settings, o.settings);
+        }
+    }
 
     @Transactional(readOnly = true)
     public RichDraftResponse getRichDraft(Long aboutId) {
@@ -315,36 +324,39 @@ public class AboutService {
         About about = findAboutForUpdate(aboutId);
         requireRevision(about, request.getBaseRevision());
 
-        String ckb = buildDraftBody(request.getRichBodyCkb(), draftCkb(about));
-        String kmr = buildDraftBody(request.getRichBodyKmr(), draftKmr(about));
-        boolean changed = !ckb.equals(draftCkb(about)) || !kmr.equals(draftKmr(about));
+        Draft stored = draftOf(about);
+        Draft next = new Draft(
+                buildDraftBody(request.getRichBodyCkb(), stored.ckb()),
+                buildDraftBody(request.getRichBodyKmr(), stored.kmr()),
+                request.getSettings() == null ? stored.settings() : RichPageSettings.normalize(request.getSettings()));
+        boolean changed = !next.sameAs(stored);
         if (changed) {
             if (Boolean.TRUE.equals(request.getOverwrite())) keepDraftBeforeReplacing(about);
-            setDraft(about, ckb, kmr);
+            setDraft(about, next);
         }
         About saved = changed ? aboutRepository.save(about) : about;
 
         boolean checkpoint = Boolean.TRUE.equals(request.getCheckpoint());
         AboutPageVersion version = null;
-        if (checkpoint ? !sameAsNewestVersion(saved, ckb, kmr) : changed && autosaveCheckpointDue(saved, ckb, kmr)) {
+        if (checkpoint ? !sameAsNewestVersion(saved, next) : changed && autosaveCheckpointDue(saved, next)) {
             version = recordVersion(saved,
-                    checkpoint ? AboutPageVersion.Kind.SAVE : AboutPageVersion.Kind.AUTOSAVE, ckb, kmr);
+                    checkpoint ? AboutPageVersion.Kind.SAVE : AboutPageVersion.Kind.AUTOSAVE, next);
         }
         return toDraftResponse(saved, idOf(version));
     }
 
-    /** Copies the stored draft into the published documents and turns the page on. */
+    /** Copies the stored draft (documents + text styles) to the public page and turns it on. */
     @Transactional
     public RichDraftResponse publishRichDraft(Long aboutId, RichDraftActionRequest request) {
         About about = findAboutForUpdate(aboutId);
         requireRevision(about, request == null ? null : request.getBaseRevision());
-        String ckb = draftCkb(about);
-        String kmr = draftKmr(about);
-        if (ckb.isBlank() && kmr.isBlank()) throw Errors.badRequest("about.draft.empty", Map.of());
+        Draft draft = draftOf(about);
+        if (draft.ckb().isBlank() && draft.kmr().isBlank()) throw Errors.badRequest("about.draft.empty", Map.of());
 
         ensureContent(about);
-        about.getCkbContent().setRichBody(blankToNull(ckb));
-        about.getKmrContent().setRichBody(blankToNull(kmr));
+        about.getCkbContent().setRichBody(blankToNull(draft.ckb()));
+        about.getKmrContent().setRichBody(blankToNull(draft.kmr()));
+        about.setRichSettings(draft.settings());
         about.setRichPublished(true);
         about.setRichPublishedRevision(about.getRichDraftRevision());
         about.setRichPublishedAt(LocalDateTime.now());
@@ -365,21 +377,18 @@ public class AboutService {
     }
 
     /**
-     * Resets the draft to the published documents. The discarded draft is
-     * kept as a DISCARD version, so this never loses work.
+     * Resets the draft to the published documents and text styles. The
+     * discarded draft is kept as a DISCARD version, so this never loses work.
      */
     @Transactional
     public RichDraftResponse discardRichDraft(Long aboutId, RichDraftActionRequest request) {
         About about = findAboutForUpdate(aboutId);
         requireRevision(about, request == null ? null : request.getBaseRevision());
-        String publishedCkb = nullToEmpty(richBodyOf(about.getCkbContent()));
-        String publishedKmr = nullToEmpty(richBodyOf(about.getKmrContent()));
-        if (draftCkb(about).equals(publishedCkb) && draftKmr(about).equals(publishedKmr)) {
-            return toDraftResponse(about, null);
-        }
+        Draft published = publishedOf(about);
+        if (draftOf(about).sameAs(published)) return toDraftResponse(about, null);
 
         AboutPageVersion kept = keepDraftBeforeReplacing(about);
-        setDraft(about, publishedCkb, publishedKmr);
+        setDraft(about, published);
         about.setRichPublishedRevision(about.getRichDraftRevision());
         return toDraftResponse(aboutRepository.save(about), idOf(kept));
     }
@@ -398,20 +407,27 @@ public class AboutService {
         }
     }
 
-    /** The draft, or — before it was first written — the published document. */
-    private String draftCkb(About about) {
-        return nullToEmpty(about.getRichDraftRevision() > 0
-                ? about.getRichDraftCkb() : richBodyOf(about.getCkbContent()));
+    /** What visitors see (or saw last, when unpublished). */
+    private Draft publishedOf(About about) {
+        return new Draft(
+                nullToEmpty(richBodyOf(about.getCkbContent())),
+                nullToEmpty(richBodyOf(about.getKmrContent())),
+                about.getRichSettings());
     }
 
-    private String draftKmr(About about) {
-        return nullToEmpty(about.getRichDraftRevision() > 0
-                ? about.getRichDraftKmr() : richBodyOf(about.getKmrContent()));
+    /** The draft, or — before it was first written — the published page. */
+    private Draft draftOf(About about) {
+        if (about.getRichDraftRevision() == 0) return publishedOf(about);
+        return new Draft(
+                nullToEmpty(about.getRichDraftCkb()),
+                nullToEmpty(about.getRichDraftKmr()),
+                about.getRichDraftSettings());
     }
 
-    private void setDraft(About about, String ckb, String kmr) {
-        about.setRichDraftCkb(ckb);
-        about.setRichDraftKmr(kmr);
+    private void setDraft(About about, Draft draft) {
+        about.setRichDraftCkb(draft.ckb());
+        about.setRichDraftKmr(draft.kmr());
+        about.setRichDraftSettings(draft.settings());
         about.setRichDraftRevision(about.getRichDraftRevision() + 1);
         about.setRichDraftUpdatedAt(LocalDateTime.now());
         about.setRichDraftUpdatedBy(currentUser());
@@ -430,37 +446,37 @@ public class AboutService {
     }
 
     private AboutPageVersion keepDraftBeforeReplacing(About about) {
-        String ckb = draftCkb(about);
-        String kmr = draftKmr(about);
-        if (sameAsNewestVersion(about, ckb, kmr)) return null;
-        return recordVersion(about, AboutPageVersion.Kind.DISCARD, ckb, kmr);
+        Draft draft = draftOf(about);
+        if (sameAsNewestVersion(about, draft)) return null;
+        return recordVersion(about, AboutPageVersion.Kind.DISCARD, draft);
     }
 
-    private boolean sameAsNewestVersion(About about, String ckb, String kmr) {
+    private boolean sameAsNewestVersion(About about, Draft draft) {
         return versionRepository.findFirstByAboutIdOrderByIdDesc(about.getId())
-                .map(v -> sameBodies(v, ckb, kmr))
+                .map(v -> versionDraft(v).sameAs(draft))
                 .orElse(false);
     }
 
-    private boolean autosaveCheckpointDue(About about, String ckb, String kmr) {
+    private boolean autosaveCheckpointDue(About about, Draft draft) {
         var newest = versionRepository.findFirstByAboutIdOrderByIdDesc(about.getId());
         if (newest.isEmpty()) return true;
         AboutPageVersion v = newest.get();
-        if (sameBodies(v, ckb, kmr)) return false;
+        if (versionDraft(v).sameAs(draft)) return false;
         if (!Objects.equals(v.getCreatedBy(), currentUser())) return true;
         return v.getCreatedAt() == null
                 || v.getCreatedAt().isBefore(LocalDateTime.now().minus(AUTOSAVE_CHECKPOINT));
     }
 
-    private static boolean sameBodies(AboutPageVersion v, String ckb, String kmr) {
-        return nullToEmpty(v.getRichBodyCkb()).equals(nullToEmpty(ckb))
-                && nullToEmpty(v.getRichBodyKmr()).equals(nullToEmpty(kmr));
+    private static Draft versionDraft(AboutPageVersion v) {
+        return new Draft(nullToEmpty(v.getRichBodyCkb()), nullToEmpty(v.getRichBodyKmr()), v.getSettings());
     }
 
     private RichDraftResponse toDraftResponse(About about, Long versionId) {
+        Draft draft = draftOf(about);
         return RichDraftResponse.builder()
-                .richBodyCkb(draftCkb(about))
-                .richBodyKmr(draftKmr(about))
+                .richBodyCkb(draft.ckb())
+                .richBodyKmr(draft.kmr())
+                .settings(RichPageSettings.parse(draft.settings()))
                 .revision(about.getRichDraftRevision())
                 .updatedAt(format(about.getRichDraftUpdatedAt()))
                 .updatedBy(about.getRichDraftUpdatedBy())
@@ -480,18 +496,18 @@ public class AboutService {
                         "About version not found: " + versionId));
     }
 
-    /** Snapshot of the published documents. */
+    /** Snapshot of the published page. */
     private AboutPageVersion recordVersion(About about, AboutPageVersion.Kind kind) {
-        return recordVersion(about, kind,
-                richBodyOf(about.getCkbContent()), richBodyOf(about.getKmrContent()));
+        return recordVersion(about, kind, publishedOf(about));
     }
 
-    private AboutPageVersion recordVersion(About about, AboutPageVersion.Kind kind, String ckb, String kmr) {
+    private AboutPageVersion recordVersion(About about, AboutPageVersion.Kind kind, Draft snapshot) {
         return versionRepository.save(AboutPageVersion.builder()
                 .aboutId(about.getId())
                 .kind(kind)
-                .richBodyCkb(blankToNull(ckb))
-                .richBodyKmr(blankToNull(kmr))
+                .richBodyCkb(blankToNull(snapshot.ckb()))
+                .richBodyKmr(blankToNull(snapshot.kmr()))
+                .settings(snapshot.settings())
                 .richPublished(about.isRichPublished())
                 .createdBy(currentUser())
                 .build());
@@ -555,6 +571,7 @@ public class AboutService {
                         ? v.getCreatedAt().format(FORMATTER) : null)
                 .richBodyCkb(v.getRichBodyCkb())
                 .richBodyKmr(v.getRichBodyKmr())
+                .settings(RichPageSettings.parse(v.getSettings()))
                 .build();
     }
 
@@ -578,6 +595,7 @@ public class AboutService {
                 .heroPosterUrl(about.getHeroPosterUrl())
                 .displayOrder(about.getDisplayOrder())
                 .richPublished(about.isRichPublished())
+                .richSettings(RichPageSettings.parse(about.getRichSettings()))
                 .featured(about.isFeatured())
                 .featuredOrder(about.getFeaturedOrder())
                 .featureImageUrl(about.getFeatureImageUrl())

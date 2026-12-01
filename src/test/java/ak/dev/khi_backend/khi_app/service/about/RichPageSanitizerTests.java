@@ -156,4 +156,75 @@ class RichPageSanitizerTests {
         assertThat(sanitizer.sanitize("<div class=\"rc-card-body\" style=\"--cols: 1fr 1fr\" data-h=\"3\"><p>x</p></div>"))
                 .isEqualTo("<div class=\"rc-card-body\"><p>x</p></div>");
     }
+
+    @Test
+    void keepsTextFormatsWithValidatedValues() {
+        String out = sanitizer.sanitize(
+                "<p class=\"rc-lead\" style=\"text-align: end; position: fixed\" data-indent=\"2\" data-lh=\"1.4\" data-sb=\"0.5\""
+                        + " data-box=\"side\" data-box-bg=\"sunken\" data-drop=\"3\" data-cols=\"2\" data-wrap=\"\" onclick=\"x()\">a</p>"
+                        + "<h4 data-look=\"2\" data-lh=\"compact\">b</h4><h2 data-look=\"2\">c</h2>"
+                        + "<blockquote data-variant=\"pull\"><p>q</p></blockquote>"
+                        + "<div class=\"rc-callout\" data-tone=\"custom\" data-icon=\"heart\" data-bg=\"#FFF7ED\" data-border=\"primary\" style=\"top:0\"><div class=\"rc-callout-body\"><p>n</p></div></div>"
+                        + "<ul data-style=\"icon\" data-icon=\"star\" data-marker-color=\"primary\" data-spacing=\"relaxed\"><li data-check=\"no\"><p>i</p></li></ul>"
+                        + "<ol start=\"3\" reversed=\"\" data-style=\"abjad\"><li><p>o</p></li></ol>"
+                        + "<pre data-variant=\"plain\"><code class=\"language-js\">x</code></pre><hr data-variant=\"icon\" data-icon=\"star\">"
+                        + "<p><s>s</s><sup>1</sup><sub>2</sub><code>c</code><kbd>k</kbd><mark data-color=\"#fde68a\">m</mark>"
+                        + "<abbr title=\"Kurdish Heritage Institute\">KHI</abbr><bdi dir=\"ltr\">+964</bdi>"
+                        + "<u data-u=\"wavy\" data-uc=\"danger\" data-ut=\"2\">u</u>"
+                        + "<span class=\"rc-tip\" data-tip=\"note\">t</span>"
+                        + "<span style=\"color: var(--rc-c-primary); --fs: 1.5rem\" data-fs=\"1.5\" data-fw=\"600\" data-case=\"smallcaps\" data-grad=\"#ff0000 primary\" data-font=\"archivo\" data-cs=\"note\">f</span></p>");
+        assertThat(out)
+                .contains("<p class=\"rc-lead\" data-indent=\"2\" data-lh=\"1.4\" data-sb=\"0.5\" data-box=\"side\" data-box-bg=\"sunken\" data-drop=\"3\" data-cols=\"2\" data-wrap=\"\" style=\"text-align: end; --lh: 1.4; --sb: 0.5em; --bxb: var(--rc-c-sunken);\">a</p>")
+                .contains("<h4 data-lh=\"compact\" data-look=\"2\">b</h4><h2>c</h2>")
+                .contains("<blockquote data-variant=\"pull\">")
+                .contains("<div class=\"rc-callout\" data-tone=\"custom\" data-icon=\"heart\" data-bg=\"#fff7ed\" data-border=\"primary\" style=\"--cb: #fff7ed; --cbd: var(--rc-c-primary);\"><div class=\"rc-callout-body\">")
+                .contains("<ul data-style=\"icon\" data-icon=\"star\" data-marker-color=\"primary\" style=\"--mc: var(--rc-c-primary);\" data-spacing=\"relaxed\"><li data-check=\"no\">")
+                .contains("<ol data-style=\"abjad\" start=\"3\" reversed>")
+                .contains("<pre data-variant=\"plain\"><code class=\"language-js\">x</code></pre><hr data-variant=\"icon\" data-icon=\"star\">")
+                .contains("<s>s</s><sup>1</sup><sub>2</sub><code>c</code><kbd>k</kbd><mark data-color=\"#fde68a\" style=\"--hl: #fde68a;\">m</mark>")
+                .contains("<abbr title=\"Kurdish Heritage Institute\">KHI</abbr><bdi dir=\"ltr\">+964</bdi>")
+                .contains("<u data-u=\"wavy\" data-uc=\"danger\" data-ut=\"2\" style=\"--uc: var(--rc-c-danger); --ut: 2px;\">u</u>")
+                .contains("<span class=\"rc-tip\" tabindex=\"0\" data-tip=\"note\" aria-description=\"note\">t</span>")
+                .contains("data-fs=\"1.5\" data-fw=\"600\" data-case=\"smallcaps\" data-grad=\"#ff0000 primary\" data-font=\"archivo\" data-cs=\"note\" style=\"color: var(--rc-c-primary); --fs: 1.5rem; --g1: #ff0000; --g2: var(--rc-c-primary);\">f</span>")
+                .doesNotContain("position").doesNotContain("onclick").doesNotContain("top:0");
+    }
+
+    @Test
+    void textFormatValuesAreClampedOrDropped() {
+        String out = sanitizer.sanitize(
+                "<p data-indent=\"99\" data-lh=\"7\" data-sb=\"-3\" data-drop=\"9\" data-box=\"glow\" data-box-bg=\"red\">a</p>"
+                        + "<ul data-style=\"upper-roman\" data-marker-color=\"url(x)\"><li data-check=\"maybe\"><p>b</p></li></ul>"
+                        + "<p><span data-fs=\"99\" data-fw=\"650\" data-grad=\"red blue\" data-cs=\"Bad Id\" style=\"color: expression(x); --fs: 9rem\">c</span>"
+                        + "<bdi dir=\"evil\">d</bdi><code class=\"language-js onclick\">e</code><span class=\"rc-tip\" data-tip=\" \">f</span>"
+                        + "<abbr title=\"\">g</abbr><mark data-color=\"javascript:x\">h</mark></p>"
+                        + "<div class=\"rc-callout\" data-tone=\"evil\" data-icon=\"skull\"><div class=\"rc-callout-body\"><p>i</p></div></div>");
+        assertThat(out)
+                .contains("<p data-indent=\"8\" data-lh=\"3\" data-sb=\"0\" data-drop=\"4\" style=\"--lh: 3; --sb: 0em;\">a</p>")
+                .contains("<ul><li><p>b</p></li></ul>")
+                .contains("<span data-fs=\"6\" data-fw=\"700\" style=\"--fs: 6rem;\">c</span>")
+                .contains("<bdi dir=\"ltr\">d</bdi><code>e</code><span>f</span><abbr>g</abbr><mark>h</mark>")
+                .contains("<div class=\"rc-callout\" data-tone=\"info\" data-icon=\"info\">")
+                .doesNotContain("expression").doesNotContain("javascript").doesNotContain("Bad Id")
+                .doesNotContain("onclick").doesNotContain("skull").doesNotContain("url(");
+    }
+
+    @Test
+    void textStylesSettingsAreNormalizedLikeTheWebsite() {
+        String json = RichPageSettings.normalize(java.util.Map.of(
+                "v", 1,
+                "styles", java.util.Map.of(
+                        "p", java.util.Map.of("all", java.util.Map.of(
+                                "color", "red; } body { display:none", "font", "Comic Sans",
+                                "size", java.util.Map.of("d", 99), "lh", -1, "weight", 650)),
+                        "evil", java.util.Map.of("all", java.util.Map.of("color", "#000"))),
+                "custom", java.util.List.of(
+                        java.util.Map.of("id", "fine", "name", "Fine", "props", java.util.Map.of("color", "primary", "italic", true)),
+                        java.util.Map.of("id", "x} body{", "name", "x"),
+                        java.util.Map.of("id", "fine", "name", "Dupe"))));
+        assertThat(json).isEqualTo(
+                "{\"v\":1,\"styles\":{\"p\":{\"all\":{\"weight\":700,\"size\":{\"d\":6},\"lh\":1}}},"
+                        + "\"custom\":[{\"id\":\"fine\",\"name\":\"Fine\",\"props\":{\"color\":\"primary\",\"italic\":true}}]}");
+        assertThat(RichPageSettings.normalize("not json")).isNull();
+        assertThat(RichPageSettings.normalize(java.util.Map.of("v", 1, "styles", java.util.Map.of()))).isNull();
+    }
 }

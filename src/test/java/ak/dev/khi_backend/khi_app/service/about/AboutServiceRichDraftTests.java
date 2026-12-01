@@ -318,4 +318,65 @@ class AboutServiceRichDraftTests {
 
         assertThat(versions).extracting(AboutPageVersion::getKind).containsExactly(Kind.UNPUBLISH);
     }
+
+    // ── Text styles travel with the draft ───────────────────────────────────
+
+    private static java.util.Map<String, Object> styles(String color) {
+        return java.util.Map.of("v", 1, "styles", java.util.Map.of(
+                "h2", java.util.Map.of("all", java.util.Map.of("color", color))));
+    }
+
+    @Test
+    void textStylesAreSavedWithTheDraftOnlyAndPublishedTogether() {
+        RichDraftResponse draft = service.saveRichDraft(5L, RichDraftSaveRequest.builder()
+                .settings(styles("primary")).baseRevision(0L).checkpoint(true).build());
+
+        assertThat(draft.getRevision()).isEqualTo(1);
+        assertThat(draft.getSettings()).isEqualTo(java.util.Map.of("v", 1, "styles",
+                java.util.Map.of("h2", java.util.Map.of("all", java.util.Map.of("color", "primary"))),
+                "custom", java.util.List.of()));
+        assertThat(stored.getRichSettings()).isNull();
+        assertThat(service.getByIdentifier("5").getRichSettings()).isNull();
+        assertThat(versions.get(0).getSettings()).contains("\"color\":\"primary\"");
+
+        service.publishRichDraft(5L, at(1));
+
+        assertThat(stored.getRichSettings()).isEqualTo(stored.getRichDraftSettings());
+        assertThat(service.getByIdentifier("5").getRichSettings()).isNotNull();
+        assertThat(versions.get(versions.size() - 1).getSettings()).contains("primary");
+    }
+
+    @Test
+    void settingsLeftOutKeepTheStoredOnesAndInvalidOnesAreCleaned() {
+        service.saveRichDraft(5L, RichDraftSaveRequest.builder().settings(styles("brand")).baseRevision(0L).build());
+        RichDraftResponse kept = autosave("<p>text</p>", null, 1);
+        assertThat(kept.getSettings().toString()).contains("brand");
+
+        RichDraftResponse cleaned = service.saveRichDraft(5L, RichDraftSaveRequest.builder()
+                .settings(styles("url(javascript:x)")).baseRevision(2L).build());
+        assertThat(cleaned.getSettings()).isNull();
+    }
+
+    @Test
+    void restoreAndDiscardBringBackTheTextStylesToo() {
+        saveDraftWithStyles("primary", 0);                    // SAVE #1 with primary
+        long withPrimary = versions.get(0).getId();
+        saveDraftWithStyles("brand", 1);                      // SAVE #2 with brand
+
+        RichDraftResponse restored = service.restoreRichVersion(5L, withPrimary);
+        assertThat(restored.getSettings().toString()).contains("primary");
+        assertThat(stored.getRichSettings()).isNull();       // visitors unaffected
+
+        RichDraftResponse discarded = service.discardRichDraft(5L, at(restored.getRevision()));
+        assertThat(discarded.getSettings()).isNull();          // back to the published page (no styles)
+        // Nothing was lost: each replaced draft was already the newest version.
+        assertThat(versions).extracting(AboutPageVersion::getKind)
+                .containsExactly(Kind.SAVE, Kind.SAVE, Kind.RESTORE);
+        assertThat(versions.get(2).getSettings()).contains("primary");
+    }
+
+    private void saveDraftWithStyles(String color, long base) {
+        service.saveRichDraft(5L, RichDraftSaveRequest.builder()
+                .settings(styles(color)).baseRevision(base).checkpoint(true).build());
+    }
 }
