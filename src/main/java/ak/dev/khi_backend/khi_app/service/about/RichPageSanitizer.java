@@ -56,11 +56,12 @@ public class RichPageSanitizer {
     private static final Set<String> ALLOWED_TAGS = Set.of(
             "p", "h1", "h2", "h3", "h4", "h5", "h6", "br", "strong", "b", "em", "i", "u",
             "a", "ul", "ol", "li", "blockquote", "hr", "span", "img", "div", "article",
-            "iframe", "figure", "figcaption");
+            "iframe", "figure", "figcaption", "section");
 
     private static final Map<String, Set<String>> CLASSES = Map.of(
             "span", Set.of("rc-img", "rc-img-cap"),
-            "div", Set.of("rc-video", "rc-cards", "rc-card-media", "rc-card-body"),
+            "section", Set.of("rc-sec"),
+            "div", Set.of("rc-video", "rc-cards", "rc-card-media", "rc-card-body", "rc-sec-body"),
             "article", Set.of("rc-card"),
             "h3", Set.of("rc-card-title"),
             "p", Set.of("rc-card-text"),
@@ -76,6 +77,14 @@ public class RichPageSanitizer {
     private static final Set<String> CARD_VARIANTS = Set.of("border", "shadow", "plain");
     private static final Set<String> CARD_RATIOS = Set.of("1:1", "4:3", "16:9", "original");
     private static final Set<String> TEXT_ALIGNS = Set.of("left", "right", "center", "justify");
+    private static final Set<String> SECTION_KINDS = Set.of("text", "free");
+    private static final Set<String> SECTION_WIDTHS = Set.of("reading", "wide", "full");
+    private static final Set<String> SECTION_PADS = Set.of("s", "m", "l", "xl");
+    private static final Set<String> SECTION_BGS = Set.of("none", "site", "color", "gradient", "image");
+    private static final Set<String> SECTION_HIDES = Set.of("desktop", "tablet", "mobile");
+    private static final Map<String, Double> SECTION_PAD_REM = Map.of(
+            "s", 1.5, "m", 3.0, "l", 5.0, "xl", 7.5);
+    private static final Pattern ANCHOR = Pattern.compile("^[a-zA-Z][a-zA-Z0-9_-]{0,59}$");
 
     static final double WIDTH_MIN = 5, WIDTH_MAX = 100;
     static final double X_MIN = -100, X_MAX = 100;
@@ -202,6 +211,11 @@ public class RichPageSanitizer {
                     out.put("data-ratio", oneOf(in.get("data-ratio"), CARD_RATIOS, "4:3"));
                 }
             }
+            case "section" -> {
+                if (classes.contains("rc-sec")) {
+                    sectionAttributes(in, out);
+                }
+            }
             case "article" -> {
                 if ("true".equals(in.get("data-decorative")) && classes.contains("rc-card")) {
                     out.put("data-decorative", "true");
@@ -251,6 +265,79 @@ public class RichPageSanitizer {
     }
 
     // ── Image wrapper: data-* validated, style rebuilt ────────────────────────
+
+    /**
+     * Same rules as schema.ts normalizeSectionAttrs + sectionWrapperAttrs +
+     * sectionStyle: enums checked, numbers clamped, colours/src validated,
+     * and the style string rebuilt from the clean values — the incoming
+     * style is never trusted.
+     */
+    private static void sectionAttributes(Map<String, String> in, Map<String, String> out) {
+        String kind = oneOf(in.get("data-kind"), SECTION_KINDS, "text");
+        String width = oneOf(in.get("data-width"), SECTION_WIDTHS, "reading");
+        String padTop = oneOf(in.get("data-pad-top"), SECTION_PADS, "m");
+        String padBot = oneOf(in.get("data-pad-bot"), SECTION_PADS, "m");
+        String bg = oneOf(in.get("data-bg"), SECTION_BGS, "none");
+        String bgColor = colorOrEmpty(in.get("data-bg-color"));
+        String bgColor2 = colorOrEmpty(in.get("data-bg-color2"));
+        String bgImage = isSafeImageSrc(in.get("data-bg-image")) ? in.get("data-bg-image").trim() : null;
+        String bgOverlay = colorOrEmpty(in.get("data-bg-overlay"));
+        double bgOpacity = clamp(in.get("data-bg-opacity"), 0, 90, 60, 0);
+        double minH = clamp(in.get("data-min-h"), 0, 100, 0, 0);
+        String anchor = in.get("id");
+        anchor = anchor != null && ANCHOR.matcher(anchor).matches() ? anchor : null;
+        List<String> hides = new ArrayList<>();
+        if (in.get("data-hide") != null) {
+            for (String h : in.get("data-hide").trim().split("[\\s,]+")) {
+                if (SECTION_HIDES.contains(h) && !hides.contains(h)) hides.add(h);
+            }
+        }
+
+        out.put("data-kind", kind);
+        out.put("data-width", width);
+        out.put("data-pad-top", padTop);
+        out.put("data-pad-bot", padBot);
+        out.put("data-bg", bg);
+        if ("color".equals(bg) || "gradient".equals(bg)) {
+            if (!bgColor.isEmpty()) out.put("data-bg-color", bgColor);
+            if ("gradient".equals(bg) && !bgColor2.isEmpty()) out.put("data-bg-color2", bgColor2);
+        }
+        if ("image".equals(bg)) {
+            if (bgImage != null) out.put("data-bg-image", bgImage);
+            if (!bgOverlay.isEmpty()) {
+                out.put("data-bg-overlay", bgOverlay);
+                out.put("data-bg-opacity", fmt(bgOpacity));
+            }
+        }
+        if (minH > 0) out.put("data-min-h", fmt(minH));
+        if (anchor != null) out.put("id", anchor);
+        if (!hides.isEmpty()) out.put("data-hide", String.join(" ", hides));
+
+        // Canonical style — same string as schema.ts sectionStyle().
+        StringBuilder style = new StringBuilder()
+                .append("--pt: ").append(fmt(SECTION_PAD_REM.get(padTop))).append("rem; ")
+                .append("--pb: ").append(fmt(SECTION_PAD_REM.get(padBot))).append("rem;");
+        if ("color".equals(bg) || "gradient".equals(bg) || ("image".equals(bg) && !bgOverlay.isEmpty())) {
+            style.append(" --bgc: ").append(!bgColor.isEmpty() ? bgColor : bgOverlay).append(";");
+        }
+        if ("gradient".equals(bg) && !bgColor2.isEmpty()) style.append(" --bg2: ").append(bgColor2).append(";");
+        if ("image".equals(bg) && bgImage != null) {
+            style.append(" --bgimg: url(\"").append(bgImage).append("\");");
+            if (!bgOverlay.isEmpty()) {
+                style.append(" --bgo: ")
+                        .append(fmt(BigDecimal.valueOf(bgOpacity).divide(BigDecimal.valueOf(100))))
+                        .append("; --bgoc: ").append(bgOverlay).append(";");
+            }
+        }
+        if (minH > 0) style.append(" --minh: ").append(fmt(minH)).append("vh;");
+        out.put("style", style.toString());
+    }
+
+    private static String colorOrEmpty(String value) {
+        if (value == null) return "";
+        String v = value.trim();
+        return HEX_COLOR.matcher(v).matches() || RGB_COLOR.matcher(v).matches() ? v : "";
+    }
 
     private static void imageAttributes(Map<String, String> in, Map<String, String> out) {
         String layout = oneOf(in.get("data-layout"), LAYOUTS, "block");
