@@ -67,7 +67,7 @@ public class RichPageSanitizer {
             "section", Set.of("rc-sec"),
             "div", Set.of("rc-video", "rc-cards", "rc-card-media", "rc-card-body", "rc-sec-body",
                     "rc-cols", "rc-col", "rc-spacer", "rc-btns", "rc-callout", "rc-callout-body",
-                    "rc-tbox"),
+                    "rc-tbox", "rc-free-item"),
             "article", Set.of("rc-card"),
             "h3", Set.of("rc-card-title"),
             "p", Set.of("rc-card-text", "rc-lead", "rc-small", "rc-caption", "rc-tbox-title"),
@@ -337,6 +337,8 @@ public class RichPageSanitizer {
                     out.put("data-tbox", oneOf(in.get("data-tbox"), TEXT_BOX_STYLES, "note"));
                     String title = in.get("data-title");
                     if (title != null && !title.isBlank()) out.put("data-title", truncate(title, 120));
+                } else if (classes.contains("rc-free-item")) {
+                    freeItemAttributes(in, out);
                 } else if (classes.contains("rc-cols")) {
                     columnsAttributes(in, out);
                 } else if (classes.contains("rc-spacer")) {
@@ -416,6 +418,58 @@ public class RichPageSanitizer {
 
         el.clearAttributes();
         out.forEach(el::attr);
+    }
+
+    // ── Free items: placed boxes per device, style rebuilt ────────────────────
+
+    private static final Pattern BOX_NUM = Pattern.compile("^-?\\d{1,3}(?:\\.\\d{1,2})?$");
+
+    /** schema.ts parseFreeBox: "x y w r z" — % of the section, deg, z-index. */
+    static String freeBox(String raw, String fallback) {
+        String[] t = raw == null ? new String[0] : raw.trim().split("\\s+");
+        if (t.length != 5) return fallback;
+        double[] n = new double[5];
+        for (int i = 0; i < 5; i++) {
+            if (!BOX_NUM.matcher(t[i]).matches()) return fallback;
+            n[i] = Double.parseDouble(t[i]);
+        }
+        return fmt(Math.min(150, Math.max(-50, n[0]))) + " " + fmt(Math.min(400, Math.max(-50, n[1]))) + " "
+                + fmt(Math.min(100, Math.max(5, n[2]))) + " " + fmt(Math.min(180, Math.max(-180, n[3]))) + " "
+                + fmt(Math.min(50, Math.max(0, Math.round(n[4]))));
+    }
+
+    private static String freeBoxStyle(String prefix, String box) {
+        String[] v = box.split(" ");
+        return "--" + prefix + "x: " + v[0] + "%; --" + prefix + "y: " + v[1] + "%; --" + prefix
+                + "w: " + v[2] + "%; --" + prefix + "r: " + v[3] + "deg; --" + prefix + "z: " + v[4] + ";";
+    }
+
+    /** Same rules as schema.ts normalizeFreeItemAttrs + freeItemAttrs. */
+    private static void freeItemAttributes(Map<String, String> in, Map<String, String> out) {
+        String d = freeBox(in.get("data-d"), "0 0 50 0 1");
+        out.put("data-d", d);
+        StringBuilder style = new StringBuilder(freeBoxStyle("d", d));
+        String t = freeBox(in.get("data-t"), null);
+        if (t != null) {
+            out.put("data-t", t);
+            style.append(' ').append(freeBoxStyle("t", t));
+        }
+        String m = freeBox(in.get("data-m"), null);
+        if (m != null) {
+            out.put("data-m", m);
+            style.append(' ').append(freeBoxStyle("m", m));
+        }
+        if ("true".equals(in.get("data-lock"))) out.put("data-lock", "true");
+        String hide = in.get("data-hide");
+        if (hide != null) {
+            String kept = Arrays.stream(hide.trim().split("\\s+"))
+                    .filter(Set.of("desktop", "tablet", "mobile")::contains)
+                    .collect(Collectors.joining(" "));
+            if (!kept.isEmpty()) out.put("data-hide", kept);
+        }
+        String name = in.get("data-name");
+        if (name != null && !name.isBlank()) out.put("data-name", truncate(name, 60));
+        out.put("style", style.toString());
     }
 
     // ── Columns: widths validated, style rebuilt ───────────────────────────────
@@ -539,6 +593,9 @@ public class RichPageSanitizer {
         String bgOverlay = colorOrEmpty(in.get("data-bg-overlay"));
         double bgOpacity = clamp(in.get("data-bg-opacity"), 0, 90, 60, 0);
         double minH = clamp(in.get("data-min-h"), 0, 100, 0, 0);
+        Double freeAr = positiveClamp(in.get("data-free-ar"), 0.3, 8, 2);
+        Double freeArT = positiveClamp(in.get("data-free-art"), 0.3, 8, 2);
+        Double freeArM = positiveClamp(in.get("data-free-arm"), 0.3, 8, 2);
         String anchor = in.get("id");
         anchor = anchor != null && ANCHOR.matcher(anchor).matches() ? anchor : null;
         List<String> hides = new ArrayList<>();
@@ -565,6 +622,9 @@ public class RichPageSanitizer {
             }
         }
         if (minH > 0) out.put("data-min-h", fmt(minH));
+        if (freeAr != null) out.put("data-free-ar", fmt(freeAr));
+        if (freeArT != null) out.put("data-free-art", fmt(freeArT));
+        if (freeArM != null) out.put("data-free-arm", fmt(freeArM));
         if (anchor != null) out.put("id", anchor);
         if (!hides.isEmpty()) out.put("data-hide", String.join(" ", hides));
 
@@ -585,6 +645,9 @@ public class RichPageSanitizer {
             }
         }
         if (minH > 0) style.append(" --minh: ").append(fmt(minH)).append("vh;");
+        if (freeAr != null) style.append(" --far: ").append(fmt(freeAr)).append(";");
+        if (freeArT != null) style.append(" --fart: ").append(fmt(freeArT)).append(";");
+        if (freeArM != null) style.append(" --farm: ").append(fmt(freeArM)).append(";");
         out.put("style", style.toString());
     }
 
@@ -738,6 +801,22 @@ public class RichPageSanitizer {
 
     private static String oneOf(String value, Set<String> allowed, String fallback) {
         return value != null && allowed.contains(value) ? value : fallback;
+    }
+
+    /**
+     * Like {@link #clamp} but only for strictly-positive values: 0 / missing /
+     * unparsable → null (used for the free-section aspect-ratio attrs where 0
+     * means "unset" and must survive the clamp).
+     */
+    private static Double positiveClamp(String value, double min, double max, int digits) {
+        if (value == null) return null;
+        try {
+            double n = Double.parseDouble(value.trim());
+            if (!Double.isFinite(n) || n <= 0) return null;
+        } catch (NumberFormatException e) {
+            return null;
+        }
+        return clamp(value, min, max, 0, digits);
     }
 
     /** Parse, clamp to [min, max] and round to {@code digits}; unparsable → fallback. */
