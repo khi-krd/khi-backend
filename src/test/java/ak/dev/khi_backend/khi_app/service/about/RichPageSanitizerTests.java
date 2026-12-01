@@ -283,4 +283,63 @@ class RichPageSanitizerTests {
                 .contains("<video class=\"rc-video-player\" controls=\"true\" preload=\"metadata\" playsinline=\"true\" src=\"https://cdn.test/v.mp4\" autoplay=\"true\" muted=\"true\" loop=\"true\">")
                 .contains("<nav class=\"rc-toc\" data-from=\"2\" data-to=\"6\">");
     }
+
+    @Test
+    void animationsAndHoverKeepValidatedAttributes() {
+        String out = sanitizer.sanitize(
+                "<section class=\"rc-sec\" data-kind=\"text\" data-width=\"reading\""
+                        + " data-pad-top=\"m\" data-pad-bot=\"m\" data-bg=\"none\""
+                        + " data-anim=\"up\" data-anim-dur=\"0.8\" data-anim-delay=\"0.4\""
+                        + " style=\"--pt: 3rem; --pb: 3rem; --ad: 9s; --add: 9s;\">"
+                        + "<div class=\"rc-sec-body\"><p>a</p></div></section>"
+                        + "<div class=\"rc-free-item\" data-d=\"0 0 50 0 1\" data-anim=\"zoom\""
+                        + " data-anim-dur=\"1.2\"><p>b</p></div>"
+                        + "<figure class=\"rc-table\" data-style=\"grid\" data-align=\"left\""
+                        + " data-width=\"100\" data-wrap=\"none\" data-mobile=\"scroll\" data-hover=\"row\">"
+                        + "<table data-style=\"grid\"><tbody><tr><td>x</td></tr></tbody></table>"
+                        + "<figcaption></figcaption></figure>"
+                        + "<span class=\"rc-img\" data-layout=\"block\" data-width=\"100\" data-hover=\"lift\""
+                        + " style=\"--w: 100%;\"><img src=\"https://cdn.test/a.jpg\" alt=\"\"></span>");
+        assertThat(out)
+                .contains("data-anim=\"up\"")
+                .contains("data-anim-dur=\"0.8\"")
+                .contains("data-anim-delay=\"0.4\"")
+                .contains("--ad: 0.8s;")
+                .contains("--add: 0.4s;")
+                .contains("data-anim=\"zoom\"")
+                .contains("data-anim-dur=\"1.2\"")
+                .doesNotContain("data-anim-delay=\"0\"")
+                .contains("data-hover=\"row\"")
+                .contains("data-hover=\"lift\"");
+    }
+
+    @Test
+    void animationsAndHoverDropInvalidValues() {
+        String out = sanitizer.sanitize(
+                "<section class=\"rc-sec\" data-kind=\"text\" data-width=\"reading\""
+                        + " data-pad-top=\"m\" data-pad-bot=\"m\" data-bg=\"none\""
+                        + " data-anim=\"bogus\" data-anim-dur=\"99\" data-anim-delay=\"-4\""
+                        + " style=\"--pt: 3rem; --pb: 3rem; --ad: 9s; --add: 9s;\">"
+                        + "<div class=\"rc-sec-body\"><p>a</p></div></section>"
+                        + "<div class=\"rc-free-item\" data-d=\"0 0 50 0 1\" data-anim=\"fade\""
+                        + " data-anim-dur=\"0.05\" data-anim-delay=\"9\""
+                        + " style=\"--dx: 0%; --dy: 0%; --dw: 50%; --dr: 0deg; --dz: 1; --ad: 9s; --add: 9s;\">"
+                        + "<p>b</p></div>"
+                        + "<figure class=\"rc-table\" data-style=\"grid\" data-align=\"left\""
+                        + " data-width=\"100\" data-wrap=\"none\" data-mobile=\"scroll\" data-hover=\"bogus\">"
+                        + "<table data-style=\"grid\"><tbody><tr><td>x</td></tr></tbody></table>"
+                        + "<figcaption></figcaption></figure>");
+        assertThat(out)
+                // Junk kind → no anim on the section, no stray --ad/--add there.
+                .contains("<section class=\"rc-sec\" data-kind=\"text\" data-width=\"reading\""
+                        + " data-pad-top=\"m\" data-pad-bot=\"m\" data-bg=\"none\"")
+                .doesNotContain("data-anim=\"bogus\"")
+                .doesNotContain("data-hover=\"bogus\"")
+                // Valid kind survives with clamped timing.
+                .contains("data-anim=\"fade\"")
+                .contains("data-anim-dur=\"0.2\"")
+                .contains("data-anim-delay=\"3\"")
+                .contains("--ad: 0.2s;")
+                .contains("--add: 3s;");
+    }
 }

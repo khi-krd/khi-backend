@@ -131,6 +131,10 @@ public class RichPageSanitizer {
     private static final Set<String> STAT_COLS = Set.of("2", "3", "4");
     private static final Set<String> STAT_DIGITS = Set.of("latin", "arabic");
     private static final Set<String> GALLERY_COLS = Set.of("2", "3", "4");
+    // Animations + hover (spec §12).
+    private static final Set<String> ANIM_KINDS = Set.of("none", "fade", "up", "down", "start", "end", "zoom");
+    private static final Set<String> IMAGE_HOVERS = Set.of("none", "zoom", "lift");
+    private static final Set<String> TABLE_HOVERS = Set.of("none", "row");
     private static final Set<Double> TABLE_WIDTHS = Set.of(25.0, 33.0, 50.0, 66.0, 75.0, 100.0);
     private static final Pattern COL_WIDTH = Pattern.compile("^\\d{1,4}(?:\\.\\d{1,2})?(?:px|%)$");
     private static final Pattern SPAN = Pattern.compile("^\\d{1,2}$");
@@ -674,6 +678,9 @@ public class RichPageSanitizer {
         String d = freeBox(in.get("data-d"), "0 0 50 0 1");
         out.put("data-d", d);
         StringBuilder style = new StringBuilder(freeBoxStyle("d", d));
+        // --ad/--add sit between the desktop box vars and the t/m box vars,
+        // matching schema.ts freeItemAttrs.
+        animAttributes(in, out, style);
         String t = freeBox(in.get("data-t"), null);
         if (t != null) {
             out.put("data-t", t);
@@ -695,6 +702,23 @@ public class RichPageSanitizer {
         String name = in.get("data-name");
         if (name != null && !name.isBlank()) out.put("data-name", truncate(name, 60));
         out.put("style", style.toString());
+    }
+
+    /**
+     * schema.ts normalizeAnimAttrs + animDataAttrs + animStyleVars: the
+     * data-anim* attributes plus the --ad/--add declarations appended to the
+     * element's rebuilt style. Emits nothing for "none".
+     */
+    private static void animAttributes(Map<String, String> in, Map<String, String> out, StringBuilder style) {
+        String anim = in.get("data-anim");
+        if (anim == null || !ANIM_KINDS.contains(anim) || "none".equals(anim)) return;
+        out.put("data-anim", anim);
+        double dur = clamp(in.get("data-anim-dur"), 0.2, 2, 0.6, 1);
+        double delay = clamp(in.get("data-anim-delay"), 0, 3, 0, 1);
+        out.put("data-anim-dur", fmt(dur));
+        if (delay > 0) out.put("data-anim-delay", fmt(delay));
+        style.append(" --ad: ").append(fmt(dur)).append("s;");
+        if (delay > 0) style.append(" --add: ").append(fmt(delay)).append("s;");
     }
 
     // ── Columns: widths validated, style rebuilt ───────────────────────────────
@@ -765,6 +789,8 @@ public class RichPageSanitizer {
         Double width = clampOrNull(in.get("data-width"), 25, 100, 0);
         out.put("data-width", fmt(width != null && TABLE_WIDTHS.contains(width) ? width : 100));
         if ("true".equals(in.get("data-sticky"))) out.put("data-sticky", "true");
+        String hover = oneOf(in.get("data-hover"), TABLE_HOVERS, "none");
+        if (!"none".equals(hover)) out.put("data-hover", hover);
     }
 
     /** td/th: spans + scope + data markers; style rebuilt as --cbg only. */
@@ -873,6 +899,7 @@ public class RichPageSanitizer {
         if (freeAr != null) style.append(" --far: ").append(fmt(freeAr)).append(";");
         if (freeArT != null) style.append(" --fart: ").append(fmt(freeArT)).append(";");
         if (freeArM != null) style.append(" --farm: ").append(fmt(freeArM)).append(";");
+        animAttributes(in, out, style);
         out.put("style", style.toString());
     }
 
@@ -912,6 +939,8 @@ public class RichPageSanitizer {
         if ("true".equals(in.get("data-shadow"))) out.put("data-shadow", "true");
         if ("true".equals(in.get("data-border"))) out.put("data-border", "true");
         if ("true".equals(in.get("data-lightbox"))) out.put("data-lightbox", "true");
+        String imageHover = oneOf(in.get("data-hover"), IMAGE_HOVERS, "none");
+        if (!"none".equals(imageHover)) out.put("data-hover", imageHover);
 
         // Same string as schema.ts imageStyle().
         StringBuilder style = new StringBuilder("--w: ").append(fmt(width)).append("%;");
