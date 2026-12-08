@@ -58,7 +58,8 @@ class AboutServiceRichDraftTests {
     @BeforeEach
     void setUp() {
         service = new AboutService(aboutRepository, versionRepository, tiptapHtmlProcessor,
-                new RichPageSanitizer(), s3Service, () -> Optional.of(user));
+                new RichPageSanitizer(), s3Service, () -> Optional.of(user),
+                new WebsiteRevalidator("", ""), new RichEditLocks());
         when(tiptapHtmlProcessor.process(any(), anyString())).thenAnswer(inv -> inv.getArgument(0));
         stored = About.builder()
                 .id(5L)

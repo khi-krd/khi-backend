@@ -208,6 +208,8 @@ public class AboutDTOs {
          * stored draft it replaces is kept as a DISCARD version first.
          */
         private Boolean overwrite;
+        /** The designer window's lock session — refused (409) while another admin holds the lock. */
+        private String lockSession;
     }
 
     /** Publish / discard: acts on the stored draft at {@code baseRevision}. */
@@ -217,6 +219,7 @@ public class AboutDTOs {
     @Builder
     public static class RichDraftActionRequest {
         private Long baseRevision;
+        private String lockSession;
     }
 
     /** The draft (admin only — the public About payload never carries it). */
@@ -239,5 +242,77 @@ public class AboutDTOs {
         private boolean unpublishedChanges;
         /** The version this request wrote, or {@code null}. */
         private Long versionId;
+        /** Scheduled publishing: the instant (ISO-8601, UTC) the draft goes live, or {@code null}. */
+        private String scheduledAt;
+        private String scheduledBy;
+        /** Secret preview link: active, when it expires (ISO-8601 UTC) and who made it. */
+        private boolean previewActive;
+        private String previewExpiresAt;
+        private String previewBy;
+    }
+
+    /** Schedule the draft; {@code at = null} cancels. */
+    @Data
+    @NoArgsConstructor
+    @AllArgsConstructor
+    @Builder
+    public static class RichScheduleRequest {
+        /** ISO-8601 instant, e.g. {@code 2026-12-05T06:00:00Z}. */
+        private String at;
+    }
+
+    /** New secret preview link, valid for {@code hours} (1–168). */
+    @Data
+    @NoArgsConstructor
+    @AllArgsConstructor
+    @Builder
+    public static class RichPreviewRequest {
+        private Integer hours;
+    }
+
+    /** The link's token is shown once — only its hash is stored. */
+    @Data
+    @NoArgsConstructor
+    @AllArgsConstructor
+    @Builder
+    public static class RichPreviewCreated {
+        private String token;
+        private String expiresAt;
+        private String createdBy;
+    }
+
+    /** What a secret preview link shows: the draft, notes removed, no admin-only settings. */
+    @Data
+    @NoArgsConstructor
+    @AllArgsConstructor
+    @Builder
+    public static class RichPreviewPayload {
+        private String richBodyCkb;
+        private String richBodyKmr;
+        private java.util.Map<String, Object> settings;
+        private String expiresAt;
+    }
+
+    /** Ask for / renew / take the editing lock of one designer window. */
+    @Data
+    @NoArgsConstructor
+    @AllArgsConstructor
+    @Builder
+    public static class RichLockRequest {
+        private String session;
+        private Boolean takeover;
+    }
+
+    @Data
+    @NoArgsConstructor
+    @AllArgsConstructor
+    @Builder
+    public static class RichLockResponse {
+        /** Somebody holds a fresh lock. */
+        private boolean held;
+        /** It is this window's. */
+        private boolean mine;
+        private String holder;
+        private String since;
     }
 }

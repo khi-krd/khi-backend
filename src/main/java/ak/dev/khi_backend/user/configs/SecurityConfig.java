@@ -164,6 +164,8 @@ public class SecurityConfig {
                         // history / unpublished drafts leak.
                         .requestMatchers("/api/v1/about/*/rich-versions", "/api/v1/about/*/rich-versions/**",
                                 "/api/v1/about/*/rich-draft", "/api/v1/about/*/rich-draft/**",
+                                "/api/v1/about/*/rich-lock", "/api/v1/about/*/rich-lock/**",
+                                "/api/v1/about/*/rich-schedule", "/api/v1/about/*/rich-preview",
                                 "/api/v1/about/*/rich-unpublish")
                                 .hasAnyRole("ADMIN", "SUPER_ADMIN")
                         .requestMatchers(HttpMethod.GET, "/api/v1/about/**").permitAll()

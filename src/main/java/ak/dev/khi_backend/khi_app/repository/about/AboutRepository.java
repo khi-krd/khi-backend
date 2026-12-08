@@ -52,6 +52,12 @@ public interface AboutRepository extends JpaRepository<About, Long> {
 
     boolean existsBySlugKmr(String slugKmr);
 
+    // ─── Rich page: secret preview + scheduled publishing ─────────────────────
+
+    Optional<About> findByRichPreviewHash(String richPreviewHash);
+
+    List<About> findByRichScheduledAtLessThanEqual(java.time.LocalDateTime now);
+
     // ─── Rich page draft writes ───────────────────────────────────────────────
 
     /** Row lock so two designer saves cannot both pass the revision check. */

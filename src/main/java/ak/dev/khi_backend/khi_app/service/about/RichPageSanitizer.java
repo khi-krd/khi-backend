@@ -68,27 +68,35 @@ public class RichPageSanitizer {
             Map.entry("span", Set.of("rc-img", "rc-img-cap", "rc-tip", "rc-card-badge",
                     "rc-tl-when", "rc-stat-num", "rc-stat-label", "rc-quote-name", "rc-quote-role",
                     "rc-icon", "rc-icon-glyph", "rc-icon-sm", "rc-icon-md", "rc-icon-lg", "rc-icon-xl",
-                    "rc-logo", "rc-logo-empty", "rc-soc", "rc-soc-empty", "rc-soc-svg")),
+                    "rc-logo", "rc-logo-empty", "rc-soc", "rc-soc-empty", "rc-soc-svg",
+                    "rc-marquee-item", "rc-snip")),
             Map.entry("section", Set.of("rc-sec")),
             Map.entry("div", Set.of("rc-video", "rc-video-file", "rc-cards", "rc-card-media",
                     "rc-card-body", "rc-sec-body", "rc-cols", "rc-col", "rc-spacer", "rc-btns",
                     "rc-callout", "rc-callout-body", "rc-tbox", "rc-free-item",
                     "rc-tl", "rc-tl-item", "rc-tl-head", "rc-stats", "rc-stat", "rc-faq", "rc-faq-a",
                     "rc-logos", "rc-gallery", "rc-gal-empty", "rc-map", "rc-map-empty", "rc-social",
-                    "rc-shape", "rc-shape-rect", "rc-shape-circle", "rc-shape-line")),
+                    "rc-shape", "rc-shape-rect", "rc-shape-circle", "rc-shape-line",
+                    // Extra blocks (spec §16.3–16.5).
+                    "rc-more-body", "rc-steps", "rc-step", "rc-bars", "rc-bar", "rc-flips", "rc-flip",
+                    "rc-flip-front", "rc-flip-back", "rc-marquee", "rc-bento", "rc-bento-cell",
+                    "rc-tabs", "rc-tab", "rc-tab-body", "rc-contact", "rc-qr",
+                    "rc-ba", "rc-audio", "rc-pdf", "rc-cform")),
             Map.entry("article", Set.of("rc-card")),
             Map.entry("h3", Set.of("rc-card-title")),
+            Map.entry("h4", Set.of("rc-step-title")),
             Map.entry("p", Set.of("rc-card-text", "rc-lead", "rc-small", "rc-caption", "rc-tbox-title",
-                    "rc-tl-title", "rc-toc-title", "rc-toc-empty")),
+                    "rc-tl-title", "rc-toc-title", "rc-toc-empty", "rc-step-text", "rc-tab-title")),
             Map.entry("a", Set.of("rc-card-link", "rc-btn", "rc-card-btn", "rc-logo", "rc-gal-link",
                     "rc-soc", "rc-icon", "rc-icon-sm", "rc-icon-md", "rc-icon-lg", "rc-icon-xl")),
             Map.entry("svg", Set.of("rc-card-icon", "rc-soc-svg")),
             Map.entry("figure", Set.of("rt-figure", "rc-table", "rc-quote", "rc-gal-item", "rc-gal-empty")),
             Map.entry("figcaption", Set.of("rc-quote-who", "rc-gal-cap")),
             Map.entry("blockquote", Set.of("rc-quote-text")),
-            Map.entry("details", Set.of("rc-faq-item")),
-            Map.entry("summary", Set.of("rc-faq-q")),
+            Map.entry("details", Set.of("rc-faq-item", "rc-more")),
+            Map.entry("summary", Set.of("rc-faq-q", "rc-more-sum")),
             Map.entry("nav", Set.of("rc-toc")),
+            Map.entry("sup", Set.of("rc-fn")),
             Map.entry("video", Set.of("rc-video-player")),
             Map.entry("img", Set.of("rc-logo-img", "rc-gal-img", "rc-quote-photo")));
 
@@ -102,11 +110,12 @@ public class RichPageSanitizer {
     private static final Set<String> CARD_RATIOS = Set.of("1:1", "4:3", "16:9", "original");
     private static final Set<String> CARD_LAYOUTS = Set.of("grid", "carousel");
     private static final Set<String> CARD_HOVERS = Set.of("none", "lift", "zoom", "border");
-    private static final Set<String> TEXT_BOX_STYLES = Set.of("note", "info", "success", "warning", "tip");
+    private static final Set<String> TEXT_BOX_STYLES = Set.of("note", "info", "success", "warning", "tip", "outline", "plain");
     private static final Set<String> TEXT_ALIGNS = Set.of("start", "end", "left", "right", "center", "justify");
     private static final Set<String> SECTION_KINDS = Set.of("text", "free");
-    private static final Set<String> SECTION_WIDTHS = Set.of("reading", "wide", "full");
+    private static final Set<String> SECTION_WIDTHS = Set.of("reading", "wide", "full", "custom");
     private static final Set<String> SECTION_PADS = Set.of("s", "m", "l", "xl");
+    private static final Set<String> SECTION_DIVIDERS = Set.of("none", "wave", "curve", "slant", "triangle");
     private static final Set<String> SECTION_BGS = Set.of("none", "site", "color", "gradient", "image");
     private static final Set<String> SECTION_HIDES = Set.of("desktop", "tablet", "mobile");
     private static final Set<String> TABLE_STYLES = Set.of(
@@ -129,11 +138,13 @@ public class RichPageSanitizer {
     private static final Set<String> ICON_SIZES = Set.of("sm", "md", "lg", "xl");
     private static final Set<String> SHAPE_KINDS = Set.of("rect", "circle", "line");
     private static final Set<String> STAT_COLS = Set.of("2", "3", "4");
+    private static final Set<String> FLIP_COLS = Set.of("2", "3", "4");
     private static final Set<String> STAT_DIGITS = Set.of("latin", "arabic");
     private static final Set<String> GALLERY_COLS = Set.of("2", "3", "4");
     // Animations + hover (spec §12).
     private static final Set<String> ANIM_KINDS = Set.of("none", "fade", "up", "down", "start", "end", "zoom");
     private static final Set<String> IMAGE_HOVERS = Set.of("none", "zoom", "lift");
+    private static final Set<String> IMAGE_MASKS = Set.of("none", "circle", "rounded", "arch", "blob");
     private static final Set<String> TABLE_HOVERS = Set.of("none", "row");
     private static final Set<Double> TABLE_WIDTHS = Set.of(25.0, 33.0, 50.0, 66.0, 75.0, 100.0);
     private static final Pattern COL_WIDTH = Pattern.compile("^\\d{1,4}(?:\\.\\d{1,2})?(?:px|%)$");
@@ -380,6 +391,10 @@ public class RichPageSanitizer {
                     out.put("aria-hidden", "true");
                 } else if (classes.contains("rc-img")) {
                     imageAttributes(in, out);
+                } else if (classes.contains("rc-snip")) {
+                    // Reusable text (spec §16.2): only a valid id; the value lives in the page settings.
+                    String id = in.get("data-id");
+                    if (id != null && RichPageSettings.SNIPPET_ID.matcher(id).matches()) out.put("data-id", id);
                 } else if (classes.contains("rc-tip")) {
                     out.remove("class");
                     RichTextFormats.tooltip(in, out);
@@ -392,6 +407,13 @@ public class RichPageSanitizer {
                 }
             }
             case "u" -> RichTextFormats.underline(in, out);
+            case "sup" -> {
+                // Footnote reference: the note is plain text in data-fn (spec §16.2).
+                if (classes.contains("rc-fn")) {
+                    String note = clip(in.get("data-fn"), 500);
+                    if (!note.isEmpty()) out.put("data-fn", note);
+                }
+            }
             case "mark" -> RichTextFormats.highlight(in, out);
             case "abbr" -> {
                 String title = in.get("title");
@@ -411,6 +433,10 @@ public class RichPageSanitizer {
             }
             case "pre" -> {
                 if ("plain".equals(in.get("data-variant"))) out.put("data-variant", "plain");
+            }
+            case "details" -> {
+                // Read more: "open by default" is data-open="true" (never the boolean `open`).
+                if (classes.contains("rc-more") && "true".equals(in.get("data-open"))) out.put("data-open", "true");
             }
             case "code" -> {
                 String cls = in.get("class");
@@ -441,6 +467,18 @@ public class RichPageSanitizer {
                         if (isSafeImageSrc(poster)) out.put("data-poster", poster.trim());
                         if ("true".equals(in.get("data-autoplay"))) out.put("data-autoplay", "true");
                     }
+                    // schema.ts videoSizeAttrs: a player narrower than its line keeps its width
+                    // (5–100 % of the line) and its side; the style is rebuilt from them. A
+                    // full-width player (every video stored before) writes nothing.
+                    Double width = clampOrNull(in.get("data-width"), WIDTH_MIN, WIDTH_MAX, 1);
+                    if (width != null && width < 100) {
+                        out.put("data-width", fmt(width));
+                        String align = in.get("data-align");
+                        if (align != null && ALIGNS.contains(align) && !"center".equals(align)) {
+                            out.put("data-align", align);
+                        }
+                        out.put("style", "--w: " + fmt(width) + "%;");
+                    }
                 } else if (classes.contains("rc-cards")) {
                     out.put("data-columns", fmt(clamp(in.get("data-columns"), 1, 4, 3, 0)));
                     out.put("data-image", oneOf(in.get("data-image"), CARD_IMAGE, "top"));
@@ -450,6 +488,13 @@ public class RichPageSanitizer {
                     if (!"grid".equals(layout)) out.put("data-layout", layout);
                     String hover = oneOf(in.get("data-hover"), CARD_HOVERS, "none");
                     if (!"none".equals(hover)) out.put("data-hover", hover);
+                    // schema.ts picShare: in a floating box with its own height, the picture's share
+                    // of the box (10–90 %); absent / 0 = automatic. Style rebuilt from it.
+                    Double pic = positiveClamp(in.get("data-pic"), 10, 90, 0);
+                    if (pic != null) {
+                        out.put("data-pic", fmt(pic));
+                        out.put("style", "--pic: " + fmt(pic) + "%;");
+                    }
                 } else if (classes.contains("rc-tbox")) {
                     out.put("class", "rc-tbox");
                     out.put("data-tbox", oneOf(in.get("data-tbox"), TEXT_BOX_STYLES, "note"));
@@ -473,6 +518,64 @@ public class RichPageSanitizer {
                     if (cols != null && STAT_COLS.contains(cols)) out.put("data-cols", cols);
                     String digits = in.get("data-digits");
                     if (digits != null && STAT_DIGITS.contains(digits)) out.put("data-digits", digits);
+                } else if (classes.contains("rc-steps")) {
+                    if ("false".equals(in.get("data-numbers"))) out.put("data-numbers", "false");
+                } else if (classes.contains("rc-step")) {
+                    String icon = in.get("data-icon");
+                    if (icon != null && ICON_NAMES.contains(icon)) out.put("data-icon", icon);
+                } else if (classes.contains("rc-bar")) {
+                    // data-value rebuilt as a 0–100 integer; style rebuilt from it.
+                    String v = fmt(clamp(in.get("data-value"), 0, 100, 50, 0));
+                    out.put("data-value", v);
+                    out.put("style", "--v: " + v + "%;");
+                } else if (classes.contains("rc-flips")) {
+                    String cols = in.get("data-cols");
+                    if (cols != null && FLIP_COLS.contains(cols) && !"3".equals(cols)) out.put("data-cols", cols);
+                } else if (classes.contains("rc-marquee")) {
+                    String speed = in.get("data-speed");
+                    if ("slow".equals(speed) || "fast".equals(speed)) out.put("data-speed", speed);
+                    if ("false".equals(in.get("data-pause"))) out.put("data-pause", "false");
+                } else if (classes.contains("rc-bento")) {
+                    if ("4".equals(in.get("data-cols"))) out.put("data-cols", "4");
+                } else if (classes.contains("rc-bento-cell")) {
+                    double c = clamp(in.get("data-c"), 1, 3, 1, 0);
+                    double r = clamp(in.get("data-r"), 1, 2, 1, 0);
+                    if (c > 1) out.put("data-c", fmt(c));
+                    if (r > 1) out.put("data-r", fmt(r));
+                    String look = in.get("data-look");
+                    if ("plain".equals(look) || "brand".equals(look)) out.put("data-look", look);
+                } else if (classes.contains("rc-contact")) {
+                    contactAttributes(in, out);
+                } else if (classes.contains("rc-qr")) {
+                    qrAttributes(in, out);
+                } else if (classes.contains("rc-ba")) {
+                    String before = in.get("data-before");
+                    String after = in.get("data-after");
+                    if (isSafeImageSrc(before)) out.put("data-before", before.trim());
+                    if (isSafeImageSrc(after)) out.put("data-after", after.trim());
+                    String altB = clip(in.get("data-alt-b"), 300);
+                    String altA = clip(in.get("data-alt-a"), 300);
+                    if (!altB.isEmpty()) out.put("data-alt-b", altB);
+                    if (!altA.isEmpty()) out.put("data-alt-a", altA);
+                    double pos = clamp(in.get("data-pos"), 10, 90, 50, 0);
+                    if (pos != 50) out.put("data-pos", fmt(pos));
+                } else if (classes.contains("rc-cform")) {
+                    String title = clip(in.get("data-title"), 120);
+                    if (!title.isEmpty()) out.put("data-title", title);
+                } else if (classes.contains("rc-audio")) {
+                    String src = in.get("data-src");
+                    if (isSafeImageSrc(src)) out.put("data-src", src.trim());
+                    String title = clip(in.get("data-title"), 120);
+                    if (!title.isEmpty()) out.put("data-title", title);
+                } else if (classes.contains("rc-pdf")) {
+                    String src = in.get("data-src");
+                    if (isSafeImageSrc(src)) out.put("data-src", src.trim());
+                    String title = clip(in.get("data-title"), 120);
+                    if (!title.isEmpty()) out.put("data-title", title);
+                    double vh = clamp(in.get("data-vh"), 30, 100, 70, 0);
+                    if (vh != 70) out.put("data-vh", fmt(vh));
+                } else if (classes.contains("rc-tabs")) {
+                    if ("pills".equals(in.get("data-look"))) out.put("data-look", "pills");
                 } else if (classes.contains("rc-logos")) {
                     if ("false".equals(in.get("data-gray"))) out.put("data-gray", "false");
                     if ("grid".equals(in.get("data-mobile"))) out.put("data-mobile", "grid");
@@ -611,6 +714,7 @@ public class RichPageSanitizer {
                     out.put("data-to", fmt(to));
                     String title = in.get("data-title");
                     if (title != null && !title.isBlank()) out.put("data-title", truncate(title, 120));
+                    if ("true".equals(in.get("data-sticky"))) out.put("data-sticky", "true");
                 }
             }
             case "p", "h1", "h2", "h3", "h4", "h5", "h6" -> {
@@ -645,32 +749,50 @@ public class RichPageSanitizer {
             default -> { /* no attributes */ }
         }
 
+        // Private admin note (spec §16.8): plain text on block elements only.
+        // Kept in the stored draft / versions / published copy; the public
+        // payload and the website strip it (RichPageNotes).
+        if (NOTE_TAGS.contains(tag)) {
+            String note = RichPageNotes.clean(in.get("data-note"));
+            if (note != null) out.put("data-note", note);
+        }
+
         el.clearAttributes();
         out.forEach(el::attr);
     }
+
+    private static final Set<String> NOTE_TAGS = Set.of(
+            "p", "h1", "h2", "h3", "h4", "h5", "h6", "ul", "ol", "blockquote",
+            "section", "div", "figure", "table");
 
     // ── Free items: placed boxes per device, style rebuilt ────────────────────
 
     private static final Pattern BOX_NUM = Pattern.compile("^-?\\d{1,3}(?:\\.\\d{1,2})?$");
 
-    /** schema.ts parseFreeBox: "x y w r z" — % of the section, deg, z-index. */
+    /**
+     * schema.ts parseFreeBox: "x y w r z" or "x y w r z h" — % of the section, deg, z-index, and an
+     * optional minimum height in % of the section (3–400). An automatic height (0, negative or absent)
+     * is never written out, so boxes saved before heights existed keep their exact form.
+     */
     static String freeBox(String raw, String fallback) {
         String[] t = raw == null ? new String[0] : raw.trim().split("\\s+");
-        if (t.length != 5) return fallback;
-        double[] n = new double[5];
-        for (int i = 0; i < 5; i++) {
+        if (t.length != 5 && t.length != 6) return fallback;
+        double[] n = new double[6];
+        for (int i = 0; i < t.length; i++) {
             if (!BOX_NUM.matcher(t[i]).matches()) return fallback;
             n[i] = Double.parseDouble(t[i]);
         }
-        return fmt(Math.min(150, Math.max(-50, n[0]))) + " " + fmt(Math.min(400, Math.max(-50, n[1]))) + " "
+        String five = fmt(Math.min(150, Math.max(-50, n[0]))) + " " + fmt(Math.min(400, Math.max(-50, n[1]))) + " "
                 + fmt(Math.min(100, Math.max(5, n[2]))) + " " + fmt(Math.min(180, Math.max(-180, n[3]))) + " "
                 + fmt(Math.min(50, Math.max(0, Math.round(n[4]))));
+        return n[5] <= 0 ? five : five + " " + fmt(Math.min(400, Math.max(3, n[5])));
     }
 
     private static String freeBoxStyle(String prefix, String box) {
         String[] v = box.split(" ");
-        return "--" + prefix + "x: " + v[0] + "%; --" + prefix + "y: " + v[1] + "%; --" + prefix
+        String base = "--" + prefix + "x: " + v[0] + "%; --" + prefix + "y: " + v[1] + "%; --" + prefix
                 + "w: " + v[2] + "%; --" + prefix + "r: " + v[3] + "deg; --" + prefix + "z: " + v[4] + ";";
+        return v.length > 5 ? base + " --" + prefix + "h: " + v[5] + "%;" : base;
     }
 
     /** Same rules as schema.ts normalizeFreeItemAttrs + freeItemAttrs. */
@@ -721,6 +843,83 @@ public class RichPageSanitizer {
         if (delay > 0) style.append(" --add: ").append(fmt(delay)).append("s;");
     }
 
+    // ── Contact block + QR code (spec §16.5): data-only placeholders ───────────
+
+    private static final List<String> DAYS = List.of("sat", "sun", "mon", "tue", "wed", "thu", "fri");
+    private static final Pattern PHONE_NUMBER = Pattern.compile("^\\+?\\d[\\d\\s().-]{4,30}$");
+    private static final Pattern EMAIL_ADDRESS =
+            Pattern.compile("^[^\\s@<>\"']{1,64}@[^\\s@<>\"']{1,200}\\.[a-z]{2,24}$", Pattern.CASE_INSENSITIVE);
+    private static final Pattern TIMEZONE = Pattern.compile("^[A-Za-z]+(?:/[A-Za-z_+-]+){1,2}$");
+    private static final Pattern HOURS_VALUE = Pattern.compile(
+            "^(?:closed|\\d{2}:\\d{2}-\\d{2}:\\d{2}(?:,\\d{2}:\\d{2}-\\d{2}:\\d{2}){0,3})$");
+    private static final String SITE_TIMEZONE = "Asia/Baghdad";
+
+    /** schema `clip` (extras-render.ts): control chars → space, whitespace collapsed, trimmed, then cut. */
+    static String clip(String value, int max) {
+        if (value == null) return "";
+        String v = value.replaceAll("[\\x00-\\x1f\\x7f]", " ").replaceAll("(?U)\\s+", " ").trim();
+        return v.length() > max ? v.substring(0, max) : v;
+    }
+
+    /** extras-render.ts normalizeHours. */
+    static String normalizeHours(String value) {
+        String v = clip(value, 80).replaceAll("(?U)\\s+", "").toLowerCase();
+        if (v.isEmpty() || !HOURS_VALUE.matcher(v).matches()) return "";
+        if (v.equals("closed")) return v;
+        for (String range : v.split(",")) {
+            String[] ft = range.split("-");
+            int[] from = clock(ft[0]);
+            int[] to = clock(ft[1]);
+            if (from[0] > 23 || to[0] > 23 || from[1] > 59 || to[1] > 59
+                    || to[0] * 60 + to[1] <= from[0] * 60 + from[1]) return "";
+        }
+        return v;
+    }
+
+    private static int[] clock(String t) {
+        String[] hm = t.split(":");
+        return new int[] {Integer.parseInt(hm[0]), Integer.parseInt(hm[1])};
+    }
+
+    /** schema.ts / extras-render.ts normalizeContact + contactDataAttrs (same order). */
+    private static void contactAttributes(Map<String, String> in, Map<String, String> out) {
+        String address = clip(in.get("data-address"), 240);
+        String phone = clip(in.get("data-phone"), 32);
+        String email = clip(in.get("data-email"), 254);
+        String wa = clip(in.get("data-wa"), 20).replaceAll("\\D", "");
+        String waText = clip(in.get("data-wa-text"), 200);
+        String tz = clip(in.get("data-tz"), 40);
+        if (!address.isEmpty()) out.put("data-address", address);
+        if (PHONE_NUMBER.matcher(phone).matches()) out.put("data-phone", phone);
+        if (EMAIL_ADDRESS.matcher(email).matches()) out.put("data-email", email);
+        if (wa.length() >= 7 && wa.length() <= 15) out.put("data-wa", wa);
+        if (!waText.isEmpty()) out.put("data-wa-text", waText);
+        if (TIMEZONE.matcher(tz).matches() && !SITE_TIMEZONE.equals(tz)) out.put("data-tz", tz);
+        for (String d : DAYS) {
+            String h = normalizeHours(in.get("data-h-" + d));
+            if (!h.isEmpty()) out.put("data-h-" + d, h);
+        }
+    }
+
+    /** extras-render.ts normalizeQr + qrDataAttrs. */
+    private static void qrAttributes(Map<String, String> in, Map<String, String> out) {
+        String kind = oneOf(in.get("data-kind"), Set.of("page", "whatsapp", "url"), "page");
+        String value = "";
+        if ("whatsapp".equals(kind)) {
+            String d = clip(in.get("data-value"), 20).replaceAll("\\D", "");
+            value = d.length() >= 7 && d.length() <= 15 ? d : "";
+        } else if ("url".equals(kind)) {
+            String v = clip(in.get("data-value"), 500);
+            value = Pattern.compile("^https://[^\\s\"'<>]+$", Pattern.CASE_INSENSITIVE).matcher(v).matches() ? v : "";
+        }
+        out.put("data-kind", kind);
+        if (!value.isEmpty()) out.put("data-value", value);
+        String size = oneOf(in.get("data-size"), Set.of("s", "m", "l"), "m");
+        if (!"m".equals(size)) out.put("data-size", size);
+        String label = clip(in.get("data-label"), 80);
+        if (!label.isEmpty()) out.put("data-label", label);
+    }
+
     // ── Columns: widths validated, style rebuilt ───────────────────────────────
 
     /** Same rules as schema.ts normalizeColumnsAttrs + columnsWrapperAttrs. */
@@ -730,6 +929,8 @@ public class RichPageSanitizer {
         List<Double> widths = columnWidths(raw, tokens.length == 0 ? 2 : tokens.length);
         out.put("data-widths", widths.stream().map(RichPageSanitizer::fmt).collect(Collectors.joining(" ")));
         if ("reverse".equals(in.get("data-stack"))) out.put("data-stack", "reverse");
+        double sticky = clamp(in.get("data-sticky"), 0, widths.size(), 0, 0);
+        if (sticky > 0) out.put("data-sticky", fmt(sticky));
         out.put("style", "--cols: "
                 + widths.stream().map(w -> fmt(w) + "fr").collect(Collectors.joining(" ")) + ";");
     }
@@ -835,12 +1036,16 @@ public class RichPageSanitizer {
     private static void sectionAttributes(Map<String, String> in, Map<String, String> out) {
         String kind = oneOf(in.get("data-kind"), SECTION_KINDS, "text");
         String width = oneOf(in.get("data-width"), SECTION_WIDTHS, "reading");
+        double marginStart = clamp(in.get("data-ms"), 0, 45, 8, 1);
+        double marginEnd = clamp(in.get("data-me"), 0, 45, 8, 1);
         String padTop = oneOf(in.get("data-pad-top"), SECTION_PADS, "m");
         String padBot = oneOf(in.get("data-pad-bot"), SECTION_PADS, "m");
         String bg = oneOf(in.get("data-bg"), SECTION_BGS, "none");
         String bgColor = colorOrEmpty(in.get("data-bg-color"));
         String bgColor2 = colorOrEmpty(in.get("data-bg-color2"));
         String bgImage = isSafeImageSrc(in.get("data-bg-image")) ? in.get("data-bg-image").trim() : null;
+        String bgVideo = isSafeBgVideo(in.get("data-bg-video")) ? in.get("data-bg-video").trim() : null;
+        boolean bgParallax = "true".equals(in.get("data-bg-parallax"));
         String bgOverlay = colorOrEmpty(in.get("data-bg-overlay"));
         double bgOpacity = clamp(in.get("data-bg-opacity"), 0, 90, 60, 0);
         double minH = clamp(in.get("data-min-h"), 0, 100, 0, 0);
@@ -861,6 +1066,10 @@ public class RichPageSanitizer {
         out.put("data-pad-top", padTop);
         out.put("data-pad-bot", padBot);
         out.put("data-bg", bg);
+        if ("custom".equals(width)) {
+            out.put("data-ms", fmt(marginStart));
+            out.put("data-me", fmt(marginEnd));
+        }
         if ("color".equals(bg) || "gradient".equals(bg)) {
             if (!bgColor.isEmpty()) out.put("data-bg-color", bgColor);
             if ("gradient".equals(bg) && !bgColor2.isEmpty()) out.put("data-bg-color2", bgColor2);
@@ -871,6 +1080,8 @@ public class RichPageSanitizer {
                 out.put("data-bg-overlay", bgOverlay);
                 out.put("data-bg-opacity", fmt(bgOpacity));
             }
+            if (bgVideo != null) out.put("data-bg-video", bgVideo);
+            if (bgParallax) out.put("data-bg-parallax", "true");
         }
         if (minH > 0) out.put("data-min-h", fmt(minH));
         if (freeAr != null) out.put("data-free-ar", fmt(freeAr));
@@ -883,6 +1094,10 @@ public class RichPageSanitizer {
         StringBuilder style = new StringBuilder()
                 .append("--pt: ").append(fmt(SECTION_PAD_REM.get(padTop))).append("rem; ")
                 .append("--pb: ").append(fmt(SECTION_PAD_REM.get(padBot))).append("rem;");
+        if ("custom".equals(width)) {
+            style.append(" --ms: ").append(fmt(marginStart)).append(";")
+                    .append(" --me: ").append(fmt(marginEnd)).append(";");
+        }
         if ("color".equals(bg) || "gradient".equals(bg) || ("image".equals(bg) && !bgOverlay.isEmpty())) {
             style.append(" --bgc: ").append(!bgColor.isEmpty() ? bgColor : bgOverlay).append(";");
         }
@@ -900,7 +1115,29 @@ public class RichPageSanitizer {
         if (freeArT != null) style.append(" --fart: ").append(fmt(freeArT)).append(";");
         if (freeArM != null) style.append(" --farm: ").append(fmt(freeArM)).append(";");
         animAttributes(in, out, style);
+
+        // Shape divider (spec §16.4) — mirrors schema.ts: data-* in a fixed order, vars after the animation's.
+        String divider = oneOf(in.get("data-divider"), SECTION_DIVIDERS, "none");
+        if (!"none".equals(divider)) {
+            String dividerColor = colorOrEmpty(in.get("data-divider-color"));
+            double dividerH = clamp(in.get("data-divider-h"), 24, 200, 72, 0);
+            out.put("data-divider", divider);
+            if ("top".equals(in.get("data-divider-pos"))) out.put("data-divider-pos", "top");
+            if (dividerH != 72) out.put("data-divider-h", fmt(dividerH));
+            if ("true".equals(in.get("data-divider-flip"))) out.put("data-divider-flip", "true");
+            if (!dividerColor.isEmpty()) out.put("data-divider-color", dividerColor);
+            style.append(" --dvh: ").append(fmt(dividerH)).append("px;");
+            if (!dividerColor.isEmpty()) style.append(" --dvc: ").append(dividerColor).append(";");
+        }
         out.put("style", style.toString());
+    }
+
+    /** Section background videos: an image-style URL that points at a video file (mirrors schema.ts isSafeBgVideo). */
+    private static final Pattern BG_VIDEO_FILE =
+            Pattern.compile("\\.(?:mp4|webm|ogv|m4v)(?:\\?[\\w=&%.,-]*)?$", Pattern.CASE_INSENSITIVE);
+
+    private static boolean isSafeBgVideo(String value) {
+        return isSafeImageSrc(value) && BG_VIDEO_FILE.matcher(value.trim()).find();
     }
 
     private static String colorOrEmpty(String value) {
@@ -941,6 +1178,22 @@ public class RichPageSanitizer {
         if ("true".equals(in.get("data-lightbox"))) out.put("data-lightbox", "true");
         String imageHover = oneOf(in.get("data-hover"), IMAGE_HOVERS, "none");
         if (!"none".equals(imageHover)) out.put("data-hover", imageHover);
+        // Shape mask + filters (spec §16.3): whole numbers, defaults emit nothing.
+        String mask = oneOf(in.get("data-mask"), IMAGE_MASKS, "none");
+        if (!"none".equals(mask)) out.put("data-mask", mask);
+        double fb = clamp(in.get("data-fb"), 50, 150, 100, 0);
+        double fc = clamp(in.get("data-fc"), 50, 150, 100, 0);
+        double fs = clamp(in.get("data-fs"), 0, 200, 100, 0);
+        double fg = clamp(in.get("data-fg"), 0, 100, 0, 0);
+        double fbl = clamp(in.get("data-fbl"), 0, 10, 0, 0);
+        if (fb != 100) out.put("data-fb", fmt(fb));
+        if (fc != 100) out.put("data-fc", fmt(fc));
+        if (fs != 100) out.put("data-fs", fmt(fs));
+        if (fg != 0) out.put("data-fg", fmt(fg));
+        if (fbl != 0) out.put("data-fbl", fmt(fbl));
+        // Hotspots (spec 16.3): rewritten to the canonical form, dropped when none is valid.
+        String hotspots = RichPageHotspots.normalize(in.get("data-hs"));
+        if (!hotspots.isEmpty()) out.put("data-hs", hotspots);
 
         // Same string as schema.ts imageStyle().
         StringBuilder style = new StringBuilder("--w: ").append(fmt(width)).append("%;");
@@ -956,6 +1209,11 @@ public class RichPageSanitizer {
             style.append(" --fx: ").append(fmt(fx)).append("%; --fy: ").append(fmt(fy)).append("%;");
         }
         if (rotate != 0) style.append(" --rot: ").append(fmt(rotate)).append("deg;");
+        if (fb != 100) style.append(" --fb: ").append(fmt(percent(fb))).append(";");
+        if (fc != 100) style.append(" --fc: ").append(fmt(percent(fc))).append(";");
+        if (fs != 100) style.append(" --fs: ").append(fmt(percent(fs))).append(";");
+        if (fg != 0) style.append(" --fg: ").append(fmt(percent(fg))).append(";");
+        if (fbl != 0) style.append(" --fbl: ").append(fmt(fbl)).append("px;");
         out.put("style", style.toString());
     }
 
@@ -977,6 +1235,11 @@ public class RichPageSanitizer {
             kept.add("color: " + color + ";");
         }
         return kept;
+    }
+
+    /** n / 100 as the same decimal JavaScript prints ("1.2", "0.57"). */
+    private static BigDecimal percent(double n) {
+        return BigDecimal.valueOf(n).divide(BigDecimal.valueOf(100));
     }
 
     private static boolean isSafeFontSize(String value) {

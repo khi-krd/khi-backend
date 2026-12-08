@@ -154,6 +154,29 @@ public class About {
     private String richSettings;
 
     /**
+     * Scheduled publishing: the draft goes live at this moment (UTC) — set by
+     * the designer, cleared by the scheduler or by a manual publish.
+     */
+    @Column(name = "rich_scheduled_at")
+    private LocalDateTime richScheduledAt;
+
+    @Column(name = "rich_scheduled_by", length = 120)
+    private String richScheduledBy;
+
+    /**
+     * Secret preview link of the draft: only the SHA-256 of the token is
+     * stored (the link is shown once) and it expires on its own.
+     */
+    @Column(name = "rich_preview_hash", length = 64)
+    private String richPreviewHash;
+
+    @Column(name = "rich_preview_expires_at")
+    private LocalDateTime richPreviewExpiresAt;
+
+    @Column(name = "rich_preview_by", length = 120)
+    private String richPreviewBy;
+
+    /**
      * Structured stats — array of {labelCkb, labelKmr, value}.
      * Stored as JSONB so the order and shape are preserved.
      */

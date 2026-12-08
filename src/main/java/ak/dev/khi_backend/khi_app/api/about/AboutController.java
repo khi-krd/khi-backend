@@ -172,6 +172,67 @@ public class AboutController {
         return ResponseEntity.ok(ApiResponse.success(aboutService.discardRichDraft(id, request), "About draft discarded"));
     }
 
+    // ─── Editing lock, scheduled publishing, secret preview link ────────────
+
+    @Operation(summary = "Who holds the designer's editing lock (ADMIN, SUPER_ADMIN)")
+    @GetMapping("/{id}/rich-lock")
+    public ResponseEntity<ApiResponse<AboutDTOs.RichLockResponse>> getRichLock(
+            @PathVariable Long id, @RequestParam(required = false) String session) {
+        return ResponseEntity.ok(ApiResponse.success(aboutService.getRichLock(id, session), "Lock status"));
+    }
+
+    @Operation(summary = "Take the editing lock; refused while another admin holds it unless takeover (ADMIN, SUPER_ADMIN)")
+    @PostMapping("/{id}/rich-lock")
+    public ResponseEntity<ApiResponse<AboutDTOs.RichLockResponse>> acquireRichLock(
+            @PathVariable Long id, @RequestBody(required = false) AboutDTOs.RichLockRequest request) {
+        return ResponseEntity.ok(ApiResponse.success(aboutService.acquireRichLock(id, request), "Lock status"));
+    }
+
+    @Operation(summary = "Renew the editing lock (ADMIN, SUPER_ADMIN)")
+    @PutMapping("/{id}/rich-lock")
+    public ResponseEntity<ApiResponse<AboutDTOs.RichLockResponse>> heartbeatRichLock(
+            @PathVariable Long id, @RequestBody(required = false) AboutDTOs.RichLockRequest request) {
+        return ResponseEntity.ok(ApiResponse.success(aboutService.heartbeatRichLock(id, request), "Lock status"));
+    }
+
+    @Operation(summary = "Free the editing lock — POST so the browser can send it while the page closes (ADMIN, SUPER_ADMIN)")
+    @PostMapping("/{id}/rich-lock/release")
+    public ResponseEntity<Void> releaseRichLock(
+            @PathVariable Long id, @RequestBody(required = false) AboutDTOs.RichLockRequest request) {
+        aboutService.releaseRichLock(id, request);
+        return ResponseEntity.noContent().build();
+    }
+
+    @Operation(summary = "Schedule the draft to be published at a time (null cancels) (ADMIN, SUPER_ADMIN)")
+    @PutMapping("/{id}/rich-schedule")
+    public ResponseEntity<ApiResponse<AboutDTOs.RichDraftResponse>> scheduleRich(
+            @PathVariable Long id, @RequestBody(required = false) AboutDTOs.RichScheduleRequest request) {
+        return ResponseEntity.ok(ApiResponse.success(aboutService.scheduleRichPublish(id, request), "About publishing scheduled"));
+    }
+
+    @Operation(summary = "Create a secret preview link for the draft; the token is shown once (ADMIN, SUPER_ADMIN)")
+    @PostMapping("/{id}/rich-preview")
+    public ResponseEntity<ApiResponse<AboutDTOs.RichPreviewCreated>> createRichPreview(
+            @PathVariable Long id, @RequestBody(required = false) AboutDTOs.RichPreviewRequest request) {
+        return ResponseEntity.ok(ApiResponse.success(aboutService.createRichPreview(id, request), "Preview link created"));
+    }
+
+    @Operation(summary = "Cancel the secret preview link (ADMIN, SUPER_ADMIN)")
+    @DeleteMapping("/{id}/rich-preview")
+    public ResponseEntity<ApiResponse<AboutDTOs.RichDraftResponse>> cancelRichPreview(@PathVariable Long id) {
+        return ResponseEntity.ok(ApiResponse.success(aboutService.cancelRichPreview(id), "Preview link cancelled"));
+    }
+
+    /** Public on purpose: the unguessable token is the credential. Never cached, never indexed. */
+    @Operation(summary = "The draft behind a secret preview token (public, token = credential)")
+    @GetMapping("/preview/{token}")
+    public ResponseEntity<ApiResponse<AboutDTOs.RichPreviewPayload>> getRichPreview(@PathVariable String token) {
+        return ResponseEntity.ok()
+                .header("Cache-Control", "no-store")
+                .header("X-Robots-Tag", "noindex, nofollow")
+                .body(ApiResponse.success(aboutService.getRichPreview(token), "About preview"));
+    }
+
     @Operation(summary = "Show the old About sections again (ADMIN, SUPER_ADMIN)")
     @PostMapping("/{id}/rich-unpublish")
     public ResponseEntity<ApiResponse<AboutDTOs.RichDraftResponse>> unpublishRich(@PathVariable Long id) {

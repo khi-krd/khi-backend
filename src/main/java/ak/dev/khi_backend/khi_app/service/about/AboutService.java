@@ -19,8 +19,17 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.security.SecureRandom;
 import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDateTime;
+import java.time.ZoneOffset;
+import java.time.format.DateTimeParseException;
+import java.util.Base64;
+import java.util.HexFormat;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
@@ -39,6 +48,8 @@ public class AboutService {
     private final RichPageSanitizer richPageSanitizer;
     private final S3Service s3Service;
     private final AuditorAware<String> auditorAware;
+    private final WebsiteRevalidator websiteRevalidator;
+    private final RichEditLocks editLocks;
 
     private static final DateTimeFormatter FORMATTER =
             DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
@@ -99,6 +110,7 @@ public class AboutService {
                     ? AboutPageVersion.Kind.PUBLISH
                     : AboutPageVersion.Kind.SAVE);
         }
+        websiteRevalidator.aboutChanged();
         return toResponse(saved);
     }
 
@@ -139,7 +151,9 @@ public class AboutService {
             recordVersion(about, versionKind(about, publishChanged));
         }
 
-        return toResponse(aboutRepository.save(about));
+        AboutResponse response = toResponse(aboutRepository.save(about));
+        websiteRevalidator.aboutChanged();
+        return response;
     }
 
     // ============================================================
@@ -153,6 +167,7 @@ public class AboutService {
                         new EntityNotFoundException("About not found: " + id));
 
         aboutRepository.delete(about);
+        websiteRevalidator.aboutChanged();
         s3Service.deleteFiles(
                 about.getFounderImageUrl(),
                 about.getHeroVideoUrl(),
@@ -284,7 +299,7 @@ public class AboutService {
         Draft restored = new Draft(
                 resanitize(version.getRichBodyCkb()),
                 resanitize(version.getRichBodyKmr()),
-                RichPageSettings.normalize(version.getSettings()));
+                RichPageSettings.normalize(version.getSettings(), richPageSanitizer::sanitize));
         setDraft(about, restored);
 
         About saved = aboutRepository.save(about);
@@ -322,13 +337,16 @@ public class AboutService {
     public RichDraftResponse saveRichDraft(Long aboutId, RichDraftSaveRequest request) {
         if (request == null) request = new RichDraftSaveRequest();
         About about = findAboutForUpdate(aboutId);
+        requireLock(aboutId, request.getLockSession());
         requireRevision(about, request.getBaseRevision());
 
         Draft stored = draftOf(about);
         Draft next = new Draft(
                 buildDraftBody(request.getRichBodyCkb(), stored.ckb()),
                 buildDraftBody(request.getRichBodyKmr(), stored.kmr()),
-                request.getSettings() == null ? stored.settings() : RichPageSettings.normalize(request.getSettings()));
+                request.getSettings() == null
+                        ? stored.settings()
+                        : RichPageSettings.normalize(request.getSettings(), richPageSanitizer::sanitize));
         boolean changed = !next.sameAs(stored);
         if (changed) {
             if (Boolean.TRUE.equals(request.getOverwrite())) keepDraftBeforeReplacing(about);
@@ -349,10 +367,15 @@ public class AboutService {
     @Transactional
     public RichDraftResponse publishRichDraft(Long aboutId, RichDraftActionRequest request) {
         About about = findAboutForUpdate(aboutId);
+        requireLock(aboutId, request == null ? null : request.getLockSession());
         requireRevision(about, request == null ? null : request.getBaseRevision());
         Draft draft = draftOf(about);
         if (draft.ckb().isBlank() && draft.kmr().isBlank()) throw Errors.badRequest("about.draft.empty", Map.of());
+        return publishDraft(about, draft, currentUser());
+    }
 
+    /** One publish path for the button and the scheduler. A pending schedule is done with. */
+    private RichDraftResponse publishDraft(About about, Draft draft, String publisher) {
         ensureContent(about);
         about.getCkbContent().setRichBody(blankToNull(draft.ckb()));
         about.getKmrContent().setRichBody(blankToNull(draft.kmr()));
@@ -360,10 +383,14 @@ public class AboutService {
         about.setRichPublished(true);
         about.setRichPublishedRevision(about.getRichDraftRevision());
         about.setRichPublishedAt(LocalDateTime.now());
-        about.setRichPublishedBy(currentUser());
+        about.setRichPublishedBy(publisher);
+        about.setRichScheduledAt(null);
+        about.setRichScheduledBy(null);
 
         About saved = aboutRepository.save(about);
-        return toDraftResponse(saved, idOf(recordVersion(saved, AboutPageVersion.Kind.PUBLISH)));
+        RichDraftResponse response = toDraftResponse(saved, idOf(recordVersion(saved, AboutPageVersion.Kind.PUBLISH, publishedOf(saved), publisher)));
+        websiteRevalidator.aboutChanged();
+        return response;
     }
 
     /** Website shows the old sections again; documents and draft are kept. */
@@ -373,7 +400,9 @@ public class AboutService {
         if (!about.isRichPublished()) return toDraftResponse(about, null);
         about.setRichPublished(false);
         About saved = aboutRepository.save(about);
-        return toDraftResponse(saved, idOf(recordVersion(saved, AboutPageVersion.Kind.UNPUBLISH)));
+        RichDraftResponse response = toDraftResponse(saved, idOf(recordVersion(saved, AboutPageVersion.Kind.UNPUBLISH)));
+        websiteRevalidator.aboutChanged();
+        return response;
     }
 
     /**
@@ -383,6 +412,7 @@ public class AboutService {
     @Transactional
     public RichDraftResponse discardRichDraft(Long aboutId, RichDraftActionRequest request) {
         About about = findAboutForUpdate(aboutId);
+        requireLock(aboutId, request == null ? null : request.getLockSession());
         requireRevision(about, request == null ? null : request.getBaseRevision());
         Draft published = publishedOf(about);
         if (draftOf(about).sameAs(published)) return toDraftResponse(about, null);
@@ -485,7 +515,204 @@ public class AboutService {
                 .publishedBy(about.getRichPublishedBy())
                 .unpublishedChanges(about.getRichDraftRevision() != about.getRichPublishedRevision())
                 .versionId(versionId)
+                .scheduledAt(instant(about.getRichScheduledAt()))
+                .scheduledBy(about.getRichScheduledBy())
+                .previewActive(previewActive(about))
+                .previewExpiresAt(previewActive(about) ? instant(about.getRichPreviewExpiresAt()) : null)
+                .previewBy(previewActive(about) ? about.getRichPreviewBy() : null)
                 .build();
+    }
+
+    // ============================================================
+    // EDITING LOCK, SCHEDULED PUBLISHING, SECRET PREVIEW (spec §16.8)
+    // ============================================================
+
+    /** Latest a schedule may be set, and the preview link lifetime range. */
+    static final Duration SCHEDULE_MAX = Duration.ofDays(366);
+    static final Duration SCHEDULE_MIN_LEAD = Duration.ofSeconds(30);
+    static final int PREVIEW_MIN_HOURS = 1;
+    static final int PREVIEW_MAX_HOURS = 168;
+    private static final SecureRandom RANDOM = new SecureRandom();
+
+    /** Writes from a window that does not hold the lock are refused while someone else does. */
+    private void requireLock(Long aboutId, String session) {
+        if (session == null || session.isBlank()) return;
+        editLocks.blockedBy(aboutId, session).ifPresent(holder -> {
+            throw Errors.conflict("about.draft.locked", Map.of("holder", holder));
+        });
+    }
+
+    @Transactional(readOnly = true)
+    public RichLockResponse getRichLock(Long aboutId, String session) {
+        requireAbout(aboutId);
+        return toLockResponse(editLocks.status(aboutId, session));
+    }
+
+    /** Ask for the lock when the designer opens (or take it over on purpose). */
+    @Transactional(readOnly = true)
+    public RichLockResponse acquireRichLock(Long aboutId, RichLockRequest request) {
+        requireAbout(aboutId);
+        String session = request == null ? null : request.getSession();
+        if (session == null || session.isBlank() || session.length() > 80) {
+            throw Errors.badRequest("about.lock.session", Map.of());
+        }
+        boolean takeover = request.getTakeover() != null && request.getTakeover();
+        return toLockResponse(editLocks.acquire(aboutId, session, currentUser(), takeover));
+    }
+
+    /** Renews while the designer is open; {@code mine = false} tells it to go read-only. */
+    @Transactional(readOnly = true)
+    public RichLockResponse heartbeatRichLock(Long aboutId, RichLockRequest request) {
+        requireAbout(aboutId);
+        String session = request == null ? null : request.getSession();
+        if (session != null && editLocks.heartbeat(aboutId, session)) {
+            return toLockResponse(editLocks.status(aboutId, session));
+        }
+        return toLockResponse(editLocks.status(aboutId, session == null ? "" : session));
+    }
+
+    @Transactional(readOnly = true)
+    public void releaseRichLock(Long aboutId, RichLockRequest request) {
+        if (request != null && request.getSession() != null) editLocks.release(aboutId, request.getSession());
+    }
+
+    private RichLockResponse toLockResponse(RichEditLocks.Status st) {
+        return RichLockResponse.builder()
+                .held(st.held())
+                .mine(st.mine())
+                .holder(st.holder())
+                .since(st.since() == null ? null : st.since().toString())
+                .build();
+    }
+
+    /** Schedules the stored draft to go live at {@code request.at}; {@code null} cancels. */
+    @Transactional
+    public RichDraftResponse scheduleRichPublish(Long aboutId, RichScheduleRequest request) {
+        About about = findAboutForUpdate(aboutId);
+        String at = request == null ? null : request.getAt();
+        if (at == null || at.isBlank()) {
+            about.setRichScheduledAt(null);
+            about.setRichScheduledBy(null);
+            return toDraftResponse(aboutRepository.save(about), null);
+        }
+        Instant when;
+        try {
+            when = Instant.parse(at.trim());
+        } catch (DateTimeParseException e) {
+            throw Errors.badRequest("about.schedule.past", Map.of());
+        }
+        Instant now = Instant.now();
+        if (when.isBefore(now.plus(SCHEDULE_MIN_LEAD))) throw Errors.badRequest("about.schedule.past", Map.of());
+        if (when.isAfter(now.plus(SCHEDULE_MAX))) throw Errors.badRequest("about.schedule.far", Map.of());
+        Draft draft = draftOf(about);
+        if (draft.ckb().isBlank() && draft.kmr().isBlank()) throw Errors.badRequest("about.draft.empty", Map.of());
+
+        about.setRichScheduledAt(LocalDateTime.ofInstant(when, ZoneOffset.UTC));
+        about.setRichScheduledBy(currentUser());
+        return toDraftResponse(aboutRepository.save(about), null);
+    }
+
+    /** Ids of the pages whose scheduled time has come (the scheduler publishes each in its own transaction). */
+    @Transactional(readOnly = true)
+    public List<Long> dueScheduleIds() {
+        return aboutRepository.findByRichScheduledAtLessThanEqual(LocalDateTime.now(ZoneOffset.UTC)).stream()
+                .map(About::getId).toList();
+    }
+
+    /**
+     * Publishes the draft that is stored AT THIS MOMENT (the designer says so)
+     * when the page's scheduled time has come. Returns whether it published.
+     */
+    @Transactional
+    public boolean publishScheduled(Long aboutId) {
+        About about = findAboutForUpdate(aboutId);
+        if (about.getRichScheduledAt() == null) return false;
+        if (about.getRichScheduledAt().isAfter(LocalDateTime.now(ZoneOffset.UTC))) return false;
+        Draft draft = draftOf(about);
+        String by = nullToEmpty(about.getRichScheduledBy()).isBlank()
+                ? "SCHEDULED" : about.getRichScheduledBy() + " (scheduled)";
+        if (draft.ckb().isBlank() && draft.kmr().isBlank()) {
+            about.setRichScheduledAt(null);
+            about.setRichScheduledBy(null);
+            aboutRepository.save(about);
+            return false;
+        }
+        publishDraft(about, draft, by);
+        return true;
+    }
+
+    /** New secret link for the draft; any earlier one stops working. The token is returned once. */
+    @Transactional
+    public RichPreviewCreated createRichPreview(Long aboutId, RichPreviewRequest request) {
+        About about = findAboutForUpdate(aboutId);
+        int hours = request == null || request.getHours() == null ? 24 : request.getHours();
+        if (hours < PREVIEW_MIN_HOURS || hours > PREVIEW_MAX_HOURS) {
+            throw Errors.badRequest("about.preview.hours", Map.of());
+        }
+        byte[] raw = new byte[32];
+        RANDOM.nextBytes(raw);
+        String token = Base64.getUrlEncoder().withoutPadding().encodeToString(raw);
+        LocalDateTime expires = LocalDateTime.now(ZoneOffset.UTC).plusHours(hours);
+        about.setRichPreviewHash(sha256(token));
+        about.setRichPreviewExpiresAt(expires);
+        about.setRichPreviewBy(currentUser());
+        aboutRepository.save(about);
+        return RichPreviewCreated.builder()
+                .token(token)
+                .expiresAt(instant(expires))
+                .createdBy(about.getRichPreviewBy())
+                .build();
+    }
+
+    @Transactional
+    public RichDraftResponse cancelRichPreview(Long aboutId) {
+        About about = findAboutForUpdate(aboutId);
+        about.setRichPreviewHash(null);
+        about.setRichPreviewExpiresAt(null);
+        about.setRichPreviewBy(null);
+        return toDraftResponse(aboutRepository.save(about), null);
+    }
+
+    /** Public: the draft behind a valid, unexpired link — notes and admin-only settings removed. */
+    @Transactional(readOnly = true)
+    public RichPreviewPayload getRichPreview(String token) {
+        if (token == null || token.length() < 20 || token.length() > 100) {
+            throw new EntityNotFoundException("preview");
+        }
+        About about = aboutRepository.findByRichPreviewHash(sha256(token))
+                .filter(this::previewActive)
+                .orElseThrow(() -> new EntityNotFoundException("preview"));
+        Draft draft = draftOf(about);
+        return RichPreviewPayload.builder()
+                .richBodyCkb(RichPageNotes.strip(draft.ckb()))
+                .richBodyKmr(RichPageNotes.strip(draft.kmr()))
+                .settings(RichPageSettings.parsePublic(draft.settings()))
+                .expiresAt(instant(about.getRichPreviewExpiresAt()))
+                .build();
+    }
+
+    private boolean previewActive(About about) {
+        return about.getRichPreviewHash() != null
+                && about.getRichPreviewExpiresAt() != null
+                && about.getRichPreviewExpiresAt().isAfter(LocalDateTime.now(ZoneOffset.UTC));
+    }
+
+    private void requireAbout(Long aboutId) {
+        if (!aboutRepository.existsById(aboutId)) throw new EntityNotFoundException("About not found: " + aboutId);
+    }
+
+    private static String sha256(String value) {
+        try {
+            return HexFormat.of().formatHex(
+                    MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8)));
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    /** Stored UTC wall-clock → ISO-8601 instant for the browser. */
+    private static String instant(LocalDateTime utc) {
+        return utc == null ? null : utc.toInstant(ZoneOffset.UTC).toString();
     }
 
     // ─── Version helpers ─────────────────────────────────────────────────────
@@ -502,6 +729,10 @@ public class AboutService {
     }
 
     private AboutPageVersion recordVersion(About about, AboutPageVersion.Kind kind, Draft snapshot) {
+        return recordVersion(about, kind, snapshot, currentUser());
+    }
+
+    private AboutPageVersion recordVersion(About about, AboutPageVersion.Kind kind, Draft snapshot, String by) {
         return versionRepository.save(AboutPageVersion.builder()
                 .aboutId(about.getId())
                 .kind(kind)
@@ -509,7 +740,7 @@ public class AboutService {
                 .richBodyKmr(blankToNull(snapshot.kmr()))
                 .settings(snapshot.settings())
                 .richPublished(about.isRichPublished())
-                .createdBy(currentUser())
+                .createdBy(by)
                 .build());
     }
 
@@ -595,7 +826,7 @@ public class AboutService {
                 .heroPosterUrl(about.getHeroPosterUrl())
                 .displayOrder(about.getDisplayOrder())
                 .richPublished(about.isRichPublished())
-                .richSettings(RichPageSettings.parse(about.getRichSettings()))
+                .richSettings(RichPageSettings.parsePublic(about.getRichSettings()))
                 .featured(about.isFeatured())
                 .featuredOrder(about.getFeaturedOrder())
                 .featureImageUrl(about.getFeatureImageUrl())
@@ -623,7 +854,7 @@ public class AboutService {
                 .subtitle(content.getSubtitle())
                 .metaDescription(content.getMetaDescription())
                 .body(content.getBody())
-                .richBody(content.getRichBody())
+                .richBody(RichPageNotes.strip(content.getRichBody()))
                 .build();
     }
 
