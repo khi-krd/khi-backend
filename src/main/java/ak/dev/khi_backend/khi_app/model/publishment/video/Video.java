@@ -318,6 +318,33 @@ public class Video {
     }
 
     /**
+     * The duration of the WHOLE record: the total of every part it holds — all the
+     * sources of a film and all the clips of a series — in seconds. A part with no
+     * (or a zero) duration adds nothing. A record whose parts carry no duration at
+     * all (a link nobody could probe) keeps the value stored on the record itself.
+     *
+     * <p>This is the number every screen shows as the video's «ماوە»; it replaces the
+     * old behaviour of showing only the main source's duration.
+     */
+    public Integer totalDurationSeconds() {
+        long total = 0;
+        if (videoSources != null) {
+            for (VideoSourceFile source : videoSources) {
+                Integer d = source == null ? null : source.getDurationSeconds();
+                if (d != null && d > 0) total += d;
+            }
+        }
+        if (videoClipItems != null) {
+            for (VideoClipItem clip : videoClipItems) {
+                Integer d = clip == null ? null : clip.getDurationSeconds();
+                if (d != null && d > 0) total += d;
+            }
+        }
+        if (total <= 0) return durationSeconds;
+        return (int) Math.min(total, Integer.MAX_VALUE);
+    }
+
+    /**
      * The main FILM source: the entry flagged {@code main}, or the first source
      * when none is flagged, or {@code null} when there are no sources.
      */

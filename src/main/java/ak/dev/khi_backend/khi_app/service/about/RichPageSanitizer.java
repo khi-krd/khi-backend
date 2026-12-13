@@ -928,7 +928,9 @@ public class RichPageSanitizer {
         String[] tokens = raw.isEmpty() ? new String[0] : raw.split("\\s+");
         List<Double> widths = columnWidths(raw, tokens.length == 0 ? 2 : tokens.length);
         out.put("data-widths", widths.stream().map(RichPageSanitizer::fmt).collect(Collectors.joining(" ")));
-        if ("reverse".equals(in.get("data-stack"))) out.put("data-stack", "reverse");
+        // schema.ts COLUMN_STACKS: nothing stored = pictures first on a phone; "reading" = as written; "reverse" = last first.
+        String stack = in.get("data-stack");
+        if ("reverse".equals(stack) || "reading".equals(stack)) out.put("data-stack", stack);
         double sticky = clamp(in.get("data-sticky"), 0, widths.size(), 0, 0);
         if (sticky > 0) out.put("data-sticky", fmt(sticky));
         out.put("style", "--cols: "

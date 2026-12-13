@@ -182,6 +182,8 @@ class RichPageSanitizerTests {
         // Exactly what schema.ts serializes (see the website's rich-page.test.ts).
         String[] canonical = {
                 "<div class=\"rc-cols\" data-widths=\"30 70\" data-stack=\"reverse\" style=\"--cols: 30fr 70fr;\"><div class=\"rc-col\"><p>left</p></div><div class=\"rc-col\"><p>right</p></div></div>",
+                // "reading" = keep the written order on a phone (nothing stored = pictures first).
+                "<div class=\"rc-cols\" data-widths=\"30 70\" data-stack=\"reading\" style=\"--cols: 30fr 70fr;\"><div class=\"rc-col\"><p>left</p></div><div class=\"rc-col\"><p>right</p></div></div>",
                 "<div class=\"rc-cols\" data-widths=\"33.3 33.3 33.4\" style=\"--cols: 33.3fr 33.3fr 33.4fr;\"><div class=\"rc-col\"><p>a</p></div><div class=\"rc-col\"><p>b</p></div><div class=\"rc-col\"><p>c</p></div></div>",
                 "<div class=\"rc-cols\" data-widths=\"25 25 25 25\" style=\"--cols: 25fr 25fr 25fr 25fr;\"><div class=\"rc-col\"><p>1</p></div><div class=\"rc-col\"><p>2</p></div><div class=\"rc-col\"><p>3</p></div><div class=\"rc-col\"><p>4</p></div></div>",
                 "<p>above</p><div class=\"rc-spacer\" data-h=\"4.5\" aria-hidden=\"true\" style=\"--h: 4.5rem;\"></div><p>below</p>",

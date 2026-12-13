@@ -185,7 +185,8 @@ public final class VideoMapper {
                 .sourceEmbedUrl(video.getSourceEmbedUrl())
                 // common metadata
                 .fileFormat(video.getFileFormat())
-                .durationSeconds(video.getDurationSeconds())
+                // The whole record's duration = the total of all its parts (see Video#totalDurationSeconds).
+                .durationSeconds(video.totalDurationSeconds())
                 .publishmentDate(video.getPublishmentDate())
                 .resolution(video.getResolution())
                 .fileSizeMb(video.getFileSizeMb())

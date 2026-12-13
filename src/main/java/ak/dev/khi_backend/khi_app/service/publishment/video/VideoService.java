@@ -220,6 +220,8 @@ public class VideoService {
         processTiptapHtml(video);
 
         mediaMetadata.safely(() -> mediaMetadata.applyToVideo(video));
+        // The record's duration is the total of all its parts (sources / clips), never just the main one.
+        video.setDurationSeconds(video.totalDurationSeconds());
         Video saved = videoRepository.save(video);
 
         logAction(
@@ -421,6 +423,8 @@ public class VideoService {
         processTiptapHtml(video);
 
         mediaMetadata.safely(() -> mediaMetadata.applyToVideo(video));
+        // The record's duration is the total of all its parts (sources / clips), never just the main one.
+        video.setDurationSeconds(video.totalDurationSeconds());
         Video updated = videoRepository.save(video);
         logAction(updated.getId(), getTitle(updated), "UPDATED", "ڤیدیۆ نوێکرایەوە");
         return VideoMapper.toDTO(updated);
