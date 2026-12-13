@@ -110,6 +110,8 @@ public class RichPageSanitizer {
     private static final Set<String> CARD_RATIOS = Set.of("1:1", "4:3", "16:9", "original");
     private static final Set<String> CARD_LAYOUTS = Set.of("grid", "carousel");
     private static final Set<String> CARD_HOVERS = Set.of("none", "lift", "zoom", "border");
+    private static final Set<String> CARD_LASTS = Set.of("center", "fill");
+    private static final java.util.regex.Pattern CARD_GAP = java.util.regex.Pattern.compile("^-?\\d{1,4}(?:\\.\\d{1,6})?$");
     private static final Set<String> TEXT_BOX_STYLES = Set.of("note", "info", "success", "warning", "tip", "outline", "plain");
     private static final Set<String> TEXT_ALIGNS = Set.of("start", "end", "left", "right", "center", "justify");
     private static final Set<String> SECTION_KINDS = Set.of("text", "free");
@@ -491,10 +493,25 @@ public class RichPageSanitizer {
                     // schema.ts picShare: in a floating box with its own height, the picture's share
                     // of the box (10–90 %); absent / 0 = automatic. Style rebuilt from it.
                     Double pic = positiveClamp(in.get("data-pic"), 10, 90, 0);
+                    StringBuilder cardStyle = new StringBuilder();
                     if (pic != null) {
                         out.put("data-pic", fmt(pic));
-                        out.put("style", "--pic: " + fmt(pic) + "%;");
+                        cardStyle.append("--pic: ").append(fmt(pic)).append("%;");
                     }
+                    // schema.ts cardGap: the space between the row's cards in rem (0–4, two decimals);
+                    // absent = the page's own spacing. Only a plain decimal number counts.
+                    String rawGap = in.get("data-gap");
+                    Double gap = rawGap != null && CARD_GAP.matcher(rawGap.trim()).matches()
+                            ? clampOrNull(rawGap, 0, 4, 2) : null;
+                    if (gap != null) {
+                        out.put("data-gap", fmt(gap));
+                        if (cardStyle.length() > 0) cardStyle.append(' ');
+                        cardStyle.append("--cgap: ").append(fmt(gap)).append("rem;");
+                    }
+                    // schema.ts CARD_LASTS: a last row with fewer cards than columns ("start" is not written).
+                    String last = in.get("data-last");
+                    if (last != null && CARD_LASTS.contains(last)) out.put("data-last", last);
+                    if (cardStyle.length() > 0) out.put("style", cardStyle.toString());
                 } else if (classes.contains("rc-tbox")) {
                     out.put("class", "rc-tbox");
                     out.put("data-tbox", oneOf(in.get("data-tbox"), TEXT_BOX_STYLES, "note"));

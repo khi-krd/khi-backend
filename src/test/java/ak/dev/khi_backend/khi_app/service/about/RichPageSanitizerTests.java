@@ -138,6 +138,36 @@ class RichPageSanitizerTests {
     }
 
     @Test
+    void aCardRowKeepsItsSpacingAndItsLastRow() {
+        String card = "<article class=\"rc-card\"><div class=\"rc-card-body\"><h3 class=\"rc-card-title\">T</h3>"
+                + "<p class=\"rc-card-text\">D</p></div></article>";
+        java.util.function.Function<String, String> row = attrs ->
+                sanitizer.sanitize("<div class=\"rc-cards\" data-columns=\"3\" " + attrs + ">" + card + "</div>");
+        // A chosen spacing: two decimals, 0–4 rem, the style rebuilt from it (never taken as sent).
+        assertThat(row.apply("data-gap=\"2\" style=\"--cgap: 99rem; color: red\""))
+                .contains("data-ratio=\"4:3\" data-gap=\"2\" style=\"--cgap: 2rem;\"");
+        assertThat(row.apply("data-gap=\"0.555\"")).contains("data-gap=\"0.56\" style=\"--cgap: 0.56rem;\"");
+        assertThat(row.apply("data-gap=\"0\"")).contains("data-gap=\"0\" style=\"--cgap: 0rem;\"");
+        assertThat(row.apply("data-gap=\"-3\"")).contains("data-gap=\"0\" style=\"--cgap: 0rem;\"");
+        assertThat(row.apply("data-gap=\"77\"")).contains("data-gap=\"4\" style=\"--cgap: 4rem;\"");
+        // Together with a picture height: both custom properties, in that order.
+        assertThat(row.apply("data-pic=\"40\" data-gap=\"1.5\""))
+                .contains("data-pic=\"40\" data-gap=\"1.5\" style=\"--pic: 40%; --cgap: 1.5rem;\"");
+        // Nothing chosen, or nonsense: the page's own spacing (no attribute, no style).
+        for (String bad : java.util.List.of("", "data-gap=\"\"", "data-gap=\"wide\"", "data-gap=\"1.5rem\"",
+                "data-gap=\"1e1\"", "data-gap=\"1.5f\"", "style=\"--cgap: 3rem\"")) {
+            assertThat(row.apply(bad)).doesNotContain("data-gap", "--cgap");
+        }
+        // The last row: centred or filling; "start" is the default and is not written.
+        assertThat(row.apply("data-last=\"center\"")).contains("data-last=\"center\"");
+        assertThat(row.apply("data-last=\"fill\"")).contains("data-last=\"fill\"");
+        assertThat(row.apply("data-last=\"start\"")).doesNotContain("data-last");
+        assertThat(row.apply("data-last=\"justify\"")).doesNotContain("data-last");
+        assertThat(row.apply("data-gap=\"1\" data-last=\"fill\""))
+                .contains("data-gap=\"1\" data-last=\"fill\" style=\"--cgap: 1rem;\"");
+    }
+
+    @Test
     void aVideoPlayerKeepsItsWidthAndSide() {
         String out = sanitizer.sanitize(
                 "<div class=\"rc-video\" data-provider=\"youtube\" data-id=\"LFo3Zt6RAzU\" data-width=\"62.44\" data-align=\"right\" style=\"color: red; --w: 1%\"><iframe src=\"x\"></iframe></div>"
