@@ -43,6 +43,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
@@ -1328,16 +1329,19 @@ public class SiteContentService {
      */
     private String uploadDonationAttachment(MultipartFile file) throws IOException {
         if (file.getSize() > MAX_DONATION_ATTACHMENT_BYTES) {
-            throw Errors.badRequest("donation.attachment.tooLarge");
+            throw Errors.badRequest("donation.attachment.tooLarge",
+                    Map.of("reason", "donation.attachment.tooLarge"));
         }
         String original = file.getOriginalFilename() == null ? "" : file.getOriginalFilename();
         int dot = original.lastIndexOf('.');
         String ext = dot >= 0 ? original.substring(dot + 1).toLowerCase(Locale.ROOT) : "";
         if (!DONATION_ATTACHMENT_EXTENSIONS.contains(ext)) {
-            throw Errors.badRequest("donation.attachment.invalidType");
+            throw Errors.badRequest("donation.attachment.invalidType",
+                    Map.of("reason", "donation.attachment.invalidType"));
         }
         if (!contentMatchesExtension(ext, file)) {
-            throw Errors.badRequest("donation.attachment.invalidType");
+            throw Errors.badRequest("donation.attachment.invalidType",
+                    Map.of("reason", "donation.attachment.invalidType"));
         }
         scanDonationAttachment(file, original);
         return mediaService.upload(file, "donations").getFileUrl();
@@ -1358,11 +1362,13 @@ public class SiteContentService {
             String verdict = clamAvScanner.scan(in);
             if (verdict != null) {
                 log.warn("Donation attachment rejected by virus scanner: {} ({})", verdict, originalName);
-                throw Errors.badRequest("donation.attachment.unsafe");
+                throw Errors.badRequest("donation.attachment.unsafe",
+                        Map.of("reason", "donation.attachment.unsafe"));
             }
         } catch (IOException e) {
             log.error("Virus scanner unreachable — rejecting donation attachment ({})", originalName, e);
-            throw Errors.badRequest("donation.attachment.scanUnavailable");
+            throw Errors.badRequest("donation.attachment.scanUnavailable",
+                    Map.of("reason", "donation.attachment.scanUnavailable"));
         }
     }
 
