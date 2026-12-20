@@ -40,9 +40,19 @@ class WritingServiceUpdateTests {
     @Mock private ObjectMapper objectMapper;
     @Mock private TiptapHtmlProcessor tiptapHtmlProcessor;
     @Mock private MediaMetadataService mediaMetadata;
+    @Mock private jakarta.persistence.EntityManager entityManager;
 
     @InjectMocks
     private WritingService writingService;
+
+    @org.junit.jupiter.api.BeforeEach
+    void injectEntityManager() {
+        // @InjectMocks uses constructor injection only (the big
+        // @RequiredArgsConstructor), so the @PersistenceContext field is
+        // never populated by Mockito — set it manually.
+        org.springframework.test.util.ReflectionTestUtils.setField(
+                writingService, "entityManager", entityManager);
+    }
 
     @Test
     void metadataOnlyUpdateKeepsExistingBookFileSource() {
@@ -100,7 +110,6 @@ class WritingServiceUpdateTests {
 
         when(writingRepository.findByIdWithDetails(23L))
                 .thenReturn(Optional.of(writing));
-        when(writingRepository.countBySeriesId("series-23")).thenReturn(1L);
         when(writingRepository.findBySeriesIdOrderBySeriesOrderAsc("series-23"))
                 .thenReturn(List.of(child));
 

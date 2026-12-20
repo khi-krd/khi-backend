@@ -623,26 +623,51 @@ public class GlobalExceptionHandler {
     // DATABASE Exceptions
     // ═══════════════════════════════════════════════════════════════════════════
     /**
-     * 409 CONFLICT — DB-level unique-constraint violation.
-     * This is a safety net: the service layer should throw UserAlreadyExistsException
-     * first, but if a race condition slips through, this handler catches it.
+     * DB-level constraint violation — the status follows the SQLState, not a
+     * blanket 409:
+     *   23505 unique_violation      → 409 CONFLICT (a record already exists)
+     *   everything else (22001 too-long, 23502 not-null, 23503 FK, …)
+     *                               → 400 BAD_REQUEST (the submitted data is invalid)
      *
      * details:
-     *   hint → duplicate data; choose unique values
+     *   hint → what the caller can do about it
      */
     @ExceptionHandler(DataIntegrityViolationException.class)
     public ResponseEntity<ApiErrorResponse> handleDataIntegrityViolation(
             DataIntegrityViolationException ex, HttpServletRequest req, Locale locale) {
-        ApiErrorResponse body = base(req, 409, ErrorCode.CONFLICT);
-        body.setMessage  (resolve(locale,         "error.db.conflict", null, "A record with this data already exists."));
-        body.setMessageEn(resolve(Locale.ENGLISH, "error.db.conflict", null, "A record with this data already exists. Please use unique values."));
-        body.setMessageKu(resolve(LOCALE_KU,      "error.db.conflict", null, "تۆمارێک بەم داتایە پێشتر هەیە."));
-        body.setDetails(Map.of(
-                "hint", "The username or email you provided is already in use. Please choose a different one."
-        ));
+        String cause = ex.getMostSpecificCause() != null
+                ? ex.getMostSpecificCause().getMessage() : "";
+        boolean unique = cause != null
+                && (cause.contains("duplicate key") || cause.contains("23505")
+                    || cause.toLowerCase().contains("unique constraint"));
+        boolean tooLong = cause != null && cause.contains("value too long");
+
+        ApiErrorResponse body = base(req, unique ? 409 : 400,
+                unique ? ErrorCode.CONFLICT : ErrorCode.BAD_REQUEST);
+        if (unique) {
+            body.setMessage  (resolve(locale,         "error.db.conflict", null, "A record with this data already exists."));
+            body.setMessageEn(resolve(Locale.ENGLISH, "error.db.conflict", null, "A record with this data already exists. Please use unique values."));
+            body.setMessageKu(resolve(LOCALE_KU,      "error.db.conflict", null, "تۆمارێک بەم داتایە پێشتر هەیە."));
+            body.setDetails(Map.of(
+                    "hint", "A unique field value is already in use. Please choose a different one."
+            ));
+        } else {
+            body.setMessage  (resolve(locale,         "error.db.invalid", null, "The submitted data violates a database constraint."));
+            body.setMessageEn(resolve(Locale.ENGLISH, "error.db.invalid", null,
+                    tooLong ? "A text field exceeds the maximum allowed length."
+                            : "The submitted data violates a database constraint."));
+            body.setMessageKu(resolve(LOCALE_KU,      "error.db.invalid", null,
+                    tooLong ? "خانەیەکی دەق لە قەبارەی ڕێگەپێدراو گەورەترە."
+                            : "داتا نێردراوەکە پابەندبوونێکی بنکەداتا دەشکێنێت."));
+            body.setDetails(Map.of(
+                    "hint", tooLong
+                            ? "Shorten the longest text field (role, language, title…) and try again."
+                            : "Check the submitted fields and try again."
+            ));
+        }
         log.error("DataIntegrityViolation path={} traceId={} cause={}",
-                req.getRequestURI(), body.getTraceId(), ex.getMostSpecificCause().getMessage());
-        return ResponseEntity.status(HttpStatus.CONFLICT).body(body);
+                req.getRequestURI(), body.getTraceId(), cause);
+        return ResponseEntity.status(unique ? HttpStatus.CONFLICT : HttpStatus.BAD_REQUEST).body(body);
     }
     // ═══════════════════════════════════════════════════════════════════════════
     // FALLBACK

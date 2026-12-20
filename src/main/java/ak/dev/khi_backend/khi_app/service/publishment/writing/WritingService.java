@@ -16,6 +16,8 @@ import ak.dev.khi_backend.khi_app.repository.publishment.writing.WritingReposito
 import ak.dev.khi_backend.khi_app.service.S3Service;
 import ak.dev.khi_backend.khi_app.service.media.TiptapHtmlProcessor;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceContext;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.*;
@@ -46,6 +48,9 @@ public class WritingService {
     private final ObjectMapper               objectMapper;
     private final TiptapHtmlProcessor        tiptapHtmlProcessor;
     private final ak.dev.khi_backend.khi_app.service.media.MediaMetadataService mediaMetadata;
+
+    @PersistenceContext
+    private EntityManager entityManager;
 
     // =========================================================================
     // دروستکردن
@@ -381,10 +386,8 @@ public class WritingService {
                 .build();
         writingLogRepository.saveAndFlush(deletionLog);
 
-        writingRepository.delete(writing);
-        writingRepository.flush();
-
-        // Remove every file this writing stored in S3
+        // Collect the file URLs BEFORE the delete — after entityManager.clear()
+        // the entity is detached and its lazy fields can no longer be read.
         List<String> urls = new ArrayList<>();
         urls.add(writing.getCkbCoverUrl());
         urls.add(writing.getKmrCoverUrl());
@@ -394,6 +397,18 @@ public class WritingService {
         urls.add(writing.getCdCoverUrl());
         if (writing.getCkbContent() != null) urls.add(writing.getCkbContent().getFileUrl());
         if (writing.getKmrContent() != null) urls.add(writing.getKmrContent().getFileUrl());
+
+        writingRepository.delete(writing);
+        writingRepository.flush();
+
+        // Drop the removed entity and every stale reference other managed
+        // writings may hold to it (parentBook/seriesBooks initialized by
+        // findByIdWithDetails). Without this, refreshSeries re-saves a
+        // collection that still contains the deleted row and the whole delete
+        // rolls back with ObjectRetrievalFailureException (500).
+        entityManager.clear();
+
+        // Remove every file this writing stored in S3
         s3Service.deleteFiles(urls);
 
         refreshSeries(seriesId);
@@ -806,7 +821,17 @@ public class WritingService {
     // =========================================================================
 
     // All fields are optional — saves must never bounce on missing content.
+    // The single exception: a create must carry at least one non-blank title
+    // across ckbContent/kmrContent (same rule About uses), otherwise a stray
+    // empty `data={}` persists a nameless ghost record.
     private void validate(CreateRequest request, boolean isCreate) {
+        if (!isCreate) return;
+        boolean hasTitle =
+                (request.getCkbContent() != null && !isBlank(request.getCkbContent().getTitle()))
+             || (request.getKmrContent() != null && !isBlank(request.getKmrContent().getTitle()));
+        if (!hasTitle) {
+            throw Errors.badRequest("writing.title_required");
+        }
     }
 
     private void validate(UpdateRequest request) {

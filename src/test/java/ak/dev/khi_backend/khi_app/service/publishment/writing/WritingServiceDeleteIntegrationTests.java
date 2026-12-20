@@ -66,4 +66,50 @@ class WritingServiceDeleteIntegrationTests {
                 .extracting(WritingLog::getAction)
                 .containsExactlyInAnyOrder("CREATED", "DELETED");
     }
+
+    /**
+     * Regression — production 500s: deleting a CHILD whose parentBook is a
+     * NON-ROOT member rolled back in refreshSeries with
+     * ObjectRetrievalFailureException (the removed entity leaked back into the
+     * re-saved member collection).
+     */
+    @Test
+    void deletingChildOfNonRootMemberSucceeds() {
+        Writing root = writingRepository.saveAndFlush(Writing.builder()
+                .seriesId("series-nested").seriesOrder(1.0).build());
+        Writing mid = writingRepository.saveAndFlush(Writing.builder()
+                .seriesId(root.getSeriesId()).seriesOrder(2.0).parentBook(root).build());
+        Writing leaf = writingRepository.saveAndFlush(Writing.builder()
+                .seriesId(root.getSeriesId()).seriesOrder(3.0).parentBook(mid).build());
+
+        Long leafId = leaf.getId();
+        Long midId = mid.getId();
+        entityManager.clear();
+
+        writingService.deleteWriting(leafId);
+        assertThat(writingRepository.findById(leafId)).isEmpty();
+        assertThat(writingRepository.findById(midId)).isPresent();
+    }
+
+    /** Regression — deleting the LAST member of a series also rolled back. */
+    @Test
+    void deletingLastSeriesMemberSucceeds() {
+        Writing root = writingRepository.saveAndFlush(Writing.builder()
+                .seriesId("series-last").seriesOrder(1.0).build());
+        Writing child = writingRepository.saveAndFlush(Writing.builder()
+                .seriesId(root.getSeriesId()).seriesOrder(2.0).parentBook(root).build());
+        Long rootId = root.getId();
+        Long childId = child.getId();
+        entityManager.clear();
+
+        writingService.deleteWriting(rootId);
+        entityManager.clear();
+        writingService.deleteWriting(childId);
+        entityManager.clear();
+
+        assertThat(writingRepository.findById(childId)).isEmpty();
+        assertThat(writingRepository.findAll().stream()
+                .filter(w -> "series-last".equals(w.getSeriesId()))
+                .count()).isZero();
+    }
 }
