@@ -285,6 +285,9 @@ public class SiteContentService {
         if (request.getDonateImageUrl() != null) {
             settings.setDonateImageUrl(trimToNull(request.getDonateImageUrl()));
         }
+        if (request.getLoginImageUrl() != null) {
+            settings.setLoginImageUrl(trimToNull(request.getLoginImageUrl()));
+        }
         // Clearing the URL also drops the label — a nameless file would linger
         // on the dashboard as an orphan "active font" otherwise.
         if (request.getCkbFontUrl() != null) {
@@ -341,6 +344,7 @@ public class SiteContentService {
                 .logoUrl(settings.getLogoUrl())
                 .aboutLogoUrl(settings.getAboutLogoUrl())
                 .donateImageUrl(settings.getDonateImageUrl())
+                .loginImageUrl(settings.getLoginImageUrl())
                 .ckbFontUrl(settings.getCkbFontUrl())
                 .ckbFontName(settings.getCkbFontName())
                 .kmrFontUrl(settings.getKmrFontUrl())

@@ -189,7 +189,7 @@ public class SoundTrackFile {
     // in a single IN-query rather than one query per file.
 
     @Builder.Default
-    @BatchSize(size = 50)
+    @BatchSize(size = 100)
     @OneToMany(
             mappedBy = "soundTrackFile",
             cascade = CascadeType.ALL,

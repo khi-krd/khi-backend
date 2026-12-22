@@ -1,14 +1,16 @@
 package ak.dev.khi_backend.khi_app.repository.publishment.video;
 
+import ak.dev.khi_backend.khi_app.dto.search.SearchRow;
 import ak.dev.khi_backend.khi_app.model.publishment.video.Video;
 import ak.dev.khi_backend.khi_app.model.publishment.video.VideoType;
+import org.hibernate.Hibernate;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
-import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 import java.util.Optional;
@@ -54,17 +56,28 @@ public interface VideoRepository extends JpaRepository<Video, Long> {
     // ── SINGLE ENTITY FETCH ── (detail page / getVideoById)
     // ═══════════════════════════════════════════════════════════════════════════
 
-    /**
-     * Full detail fetch — all associations loaded in the fewest round-trips.
-     *
-     * @EntityGraph JOIN FETCHes: videoClipItems (LAZY) + topic (LAZY)
-     * Element collections (EAGER) use Hibernate batch select if @BatchSize is set.
-     *
-     * Use this instead of plain findById() everywhere a VideoDTO is returned.
-     */
-    @EntityGraph(attributePaths = {"videoClipItems", "topics"})
+    /** The video's own row (its EAGER collections are read by their own queries right after it). */
     @Query("SELECT v FROM Video v WHERE v.id = :id")
-    Optional<Video> findByIdWithDetails(@Param("id") Long id);
+    Optional<Video> findRecordById(@Param("id") Long id);
+
+    /**
+     * Detail fetch — the video with its clips and topics already read (its EAGER collections always
+     * are), safe to use after the transaction too.
+     *
+     * Nothing is join-fetched: joined collections multiply. Video 47 of the live site — 2 languages,
+     * 3 + 3 tags, 66 + 64 keywords — came back from one joined statement as 2 × 3 × 3 × 66 × 64 =
+     * 76,032 rows and took half a second per page view; that is why the EAGER collections of
+     * {@link Video} are marked FetchMode.SELECT (plain findById() joined them too).
+     */
+    @Transactional(readOnly = true)
+    default Optional<Video> findByIdWithDetails(Long id) {
+        Optional<Video> found = findRecordById(id);
+        found.ifPresent(video -> {
+            Hibernate.initialize(video.getVideoClipItems());
+            Hibernate.initialize(video.getTopics());
+        });
+        return found;
+    }
 
     // ═══════════════════════════════════════════════════════════════════════════
     // ── PAGINATED LIST ── (admin list / public browse)
@@ -265,6 +278,19 @@ public interface VideoRepository extends JpaRepository<Video, Long> {
      */
     @Query("SELECT v FROM Video v WHERE v.id IN :ids")
     List<Video> findAllByIds(@Param("ids") List<Long> ids);
+
+    /**
+     * SEARCH RESULTS — Phase 2: only the columns a result card shows, for these ids, in one plain
+     * query. The entity is not loaded (nor the collections it holds).
+     */
+    @Query("""
+        SELECT new ak.dev.khi_backend.khi_app.dto.search.SearchRow(
+            v.id, v.ckbContent.title, v.kmrContent.title,
+            v.ckbContent.description, v.kmrContent.description,
+            v.ckbCoverUrl, v.kmrCoverUrl, v.createdAt)
+        FROM Video v WHERE v.id IN :ids
+        """)
+    List<SearchRow> findSearchRowsByIds(@Param("ids") List<Long> ids);
 
     // NEW — used by SiteContentService.getFeatured(). Same join as above, scoped to featured
     // records and ordered by featuredOrder instead of recency.

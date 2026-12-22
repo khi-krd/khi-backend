@@ -20,7 +20,9 @@ import java.util.*;
         indexes = {
                 @Index(name = "idx_news_date_published", columnList = "datePublished DESC"),
                 @Index(name = "idx_news_created_at",    columnList = "createdAt DESC"),
-                @Index(name = "idx_news_sort_order",    columnList = "sort_order")
+                @Index(name = "idx_news_sort_order",    columnList = "sort_order"),
+                @Index(name = "idx_news_category",      columnList = "category_id"),
+                @Index(name = "idx_news_sub_category",  columnList = "sub_category_id")
         }
 )
 @Getter @Setter
@@ -83,7 +85,7 @@ public class News {
     // ─────────────────────────────────────────────
 
     @Builder.Default
-    @BatchSize(size = 50)
+    @BatchSize(size = 100)
     @ElementCollection(fetch = FetchType.LAZY)
     @CollectionTable(
             name = "news_content_languages",
@@ -91,6 +93,9 @@ public class News {
     )
     @Enumerated(EnumType.STRING)
     @Column(name = "language", nullable = false, length = 10)
+    // Always Sorani first, then Kurmanji. Without an order Hibernate keeps a Set in a HashSet, and
+    // an enum's place in a HashSet changes from one start of the server to the next.
+    @OrderBy
     private Set<Language> contentLanguages = new LinkedHashSet<>();
 
     // ─────────────────────────────────────────────
@@ -122,28 +127,28 @@ public class News {
     // ─────────────────────────────────────────────
 
     @Builder.Default
-    @BatchSize(size = 50)
+    @BatchSize(size = 100)
     @ElementCollection(fetch = FetchType.LAZY)
     @CollectionTable(name = "news_tags_ckb", joinColumns = @JoinColumn(name = "news_id"))
     @Column(name = "tag_ckb", nullable = false, length = 80)
     private Set<String> tagsCkb = new LinkedHashSet<>();
 
     @Builder.Default
-    @BatchSize(size = 50)
+    @BatchSize(size = 100)
     @ElementCollection(fetch = FetchType.LAZY)
     @CollectionTable(name = "news_tags_kmr", joinColumns = @JoinColumn(name = "news_id"))
     @Column(name = "tag_kmr", nullable = false, length = 80)
     private Set<String> tagsKmr = new LinkedHashSet<>();
 
     @Builder.Default
-    @BatchSize(size = 50)
+    @BatchSize(size = 100)
     @ElementCollection(fetch = FetchType.LAZY)
     @CollectionTable(name = "news_keywords_ckb", joinColumns = @JoinColumn(name = "news_id"))
     @Column(name = "keyword_ckb", nullable = false, length = 120)
     private Set<String> keywordsCkb = new LinkedHashSet<>();
 
     @Builder.Default
-    @BatchSize(size = 50)
+    @BatchSize(size = 100)
     @ElementCollection(fetch = FetchType.LAZY)
     @CollectionTable(name = "news_keywords_kmr", joinColumns = @JoinColumn(name = "news_id"))
     @Column(name = "keyword_kmr", nullable = false, length = 120)

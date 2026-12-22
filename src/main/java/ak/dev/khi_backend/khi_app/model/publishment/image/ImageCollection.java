@@ -109,9 +109,15 @@ public class ImageCollection {
     @JoinTable(
             name = "image_collection_topics",
             joinColumns = @JoinColumn(name = "collection_id"),
-            inverseJoinColumns = @JoinColumn(name = "topic_id")
+            inverseJoinColumns = @JoinColumn(name = "topic_id"),
+            // The table's own key starts with collection_id; the topic filter reads it by topic_id.
+            indexes = @Index(name = "idx_image_collection_topics_topic", columnList = "topic_id")
     )
-    @BatchSize(size = 50)
+    @BatchSize(size = 100)
+    // Always in the same order (by topic id): the first one is the record's "primary" topic
+    // (topicId / topicName on cards). Without an order Hibernate keeps a Set in a HashSet, whose
+    // order for entities is random — the primary topic changed from one request to the next.
+    @OrderBy("id ASC")
     private Set<PublishmentTopic> topics = new LinkedHashSet<>();
 
     // ─── CKB (Sorani) Embedded Content ───────────────────────────────────────
@@ -150,7 +156,7 @@ public class ImageCollection {
     // ALL their album items in 1 IN-query instead of 20 queries.
 
     @Builder.Default
-    @BatchSize(size = 50)
+    @BatchSize(size = 100)
     @OneToMany(
             mappedBy = "imageCollection",
             cascade = CascadeType.ALL,
@@ -172,7 +178,7 @@ public class ImageCollection {
     // instead of loading them inside the main JOIN (N+1 with EAGER).
 
     @Builder.Default
-    @BatchSize(size = 50)
+    @BatchSize(size = 100)
     @ElementCollection(fetch = FetchType.LAZY)
     @CollectionTable(
             name = "image_collection_languages",
@@ -180,6 +186,9 @@ public class ImageCollection {
     )
     @Enumerated(EnumType.STRING)
     @Column(name = "language", nullable = false, length = 10)
+    // Always Sorani first, then Kurmanji. Without an order Hibernate keeps a Set in a HashSet, and
+    // an enum's place in a HashSet changes from one start of the server to the next.
+    @OrderBy
     private Set<Language> contentLanguages = new LinkedHashSet<>();
 
     // ─── CKB Tags ─────────────────────────────────────────────────────────────
@@ -187,7 +196,7 @@ public class ImageCollection {
     // @BatchSize: 1 IN-query loads tags for the entire page of results.
 
     @Builder.Default
-    @BatchSize(size = 50)
+    @BatchSize(size = 100)
     @ElementCollection(fetch = FetchType.LAZY)
     @CollectionTable(
             name = "image_tags_ckb",
@@ -199,7 +208,7 @@ public class ImageCollection {
     // ─── KMR Tags ─────────────────────────────────────────────────────────────
 
     @Builder.Default
-    @BatchSize(size = 50)
+    @BatchSize(size = 100)
     @ElementCollection(fetch = FetchType.LAZY)
     @CollectionTable(
             name = "image_tags_kmr",
@@ -211,7 +220,7 @@ public class ImageCollection {
     // ─── CKB Keywords ─────────────────────────────────────────────────────────
 
     @Builder.Default
-    @BatchSize(size = 50)
+    @BatchSize(size = 100)
     @ElementCollection(fetch = FetchType.LAZY)
     @CollectionTable(
             name = "image_keywords_ckb",
@@ -223,7 +232,7 @@ public class ImageCollection {
     // ─── KMR Keywords ─────────────────────────────────────────────────────────
 
     @Builder.Default
-    @BatchSize(size = 50)
+    @BatchSize(size = 100)
     @ElementCollection(fetch = FetchType.LAZY)
     @CollectionTable(
             name = "image_keywords_kmr",

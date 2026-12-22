@@ -58,6 +58,14 @@ public class SiteSettings {
     private String donateImageUrl;
 
     /**
+     * Full-bleed background behind the dashboard's login form.
+     *
+     * <p>Nullable: when null the login page falls back to its bundled photograph.</p>
+     */
+    @Column(name = "login_image_url", length = 1200)
+    private String loginImageUrl;
+
+    /**
      * Uploaded typeface for the Sorani (CKB) pages of the website — an
      * uploaded font file (woff2/ttf/otf) stored in the media bucket, loaded
      * there through the same-origin font proxy. Nullable: no upload means the

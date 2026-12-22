@@ -1,13 +1,15 @@
 package ak.dev.khi_backend.khi_app.repository.publishment.image;
 
+import ak.dev.khi_backend.khi_app.dto.search.SearchRow;
 import ak.dev.khi_backend.khi_app.model.publishment.image.ImageCollection;
+import org.hibernate.Hibernate;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
-import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 import java.util.Optional;
@@ -148,23 +150,55 @@ public interface ImageCollectionRepository extends JpaRepository<ImageCollection
     @Query("SELECT ic FROM ImageCollection ic WHERE ic.id IN :ids")
     List<ImageCollection> findAllByIds(@Param("ids") List<Long> ids);
 
+    /**
+     * SEARCH RESULTS — Phase 2: only the columns a result card shows, for these ids, in one plain
+     * query. The entity is not loaded (nor the collections it holds).
+     */
+    @Query("""
+        SELECT new ak.dev.khi_backend.khi_app.dto.search.SearchRow(
+            ic.id, ic.ckbContent.title, ic.kmrContent.title,
+            ic.ckbContent.description, ic.kmrContent.description,
+            ic.ckbCoverUrl, ic.kmrCoverUrl, ic.createdAt)
+        FROM ImageCollection ic WHERE ic.id IN :ids
+        """)
+    List<SearchRow> findSearchRowsByIds(@Param("ids") List<Long> ids);
+
     // =========================================================================
-    // SINGLE LOOKUP — @EntityGraph safe (only 1 item, bounded Cartesian)
+    // SINGLE LOOKUP — the record, then each thing it holds by its own small query
+    //
+    // There is deliberately NO @EntityGraph here. A graph joins every collection
+    // into ONE statement, and joined collections multiply. Album 44 of the live
+    // site — 29 pictures, 3 + 3 tags, 12 + 11 keywords, 2 languages, 2 topics —
+    // came back as 29 × 3 × 3 × 12 × 11 × 2 × 2 = 137,808 rows, each repeating the
+    // whole album, and took two seconds per page view. It needs 62 rows: read on
+    // their own, the collections are 29 + 3 + 3 + 12 + 11 + 2 + 2. "Only one item"
+    // does not bound a join — the item's own collections do the multiplying.
     // =========================================================================
 
-    @EntityGraph(attributePaths = {
-            "contentLanguages",
-            "tagsCkb", "tagsKmr",
-            "keywordsCkb", "keywordsKmr",
-            "imageAlbum", "topics"
-    })
+    /** The album's own row. Its collections are still unread — see {@link #findByIdWithGraph}. */
     @Query("SELECT ic FROM ImageCollection ic WHERE ic.id = :id")
-    Optional<ImageCollection> findByIdWithGraph(@Param("id") Long id);
+    Optional<ImageCollection> findRecordById(@Param("id") Long id);
 
-    @EntityGraph(attributePaths = {
-            "contentLanguages", "tagsCkb", "tagsKmr", "keywordsCkb",
-            "keywordsKmr", "imageAlbum", "topics"
-    })
+    /**
+     * The album with everything it holds already read — safe to use after the transaction too
+     * (getById, update, delete). One small query per collection, never one joined statement.
+     */
+    @Transactional(readOnly = true)
+    default Optional<ImageCollection> findByIdWithGraph(Long id) {
+        Optional<ImageCollection> found = findRecordById(id);
+        found.ifPresent(album -> {
+            Hibernate.initialize(album.getContentLanguages());
+            Hibernate.initialize(album.getTagsCkb());
+            Hibernate.initialize(album.getTagsKmr());
+            Hibernate.initialize(album.getKeywordsCkb());
+            Hibernate.initialize(album.getKeywordsKmr());
+            Hibernate.initialize(album.getImageAlbum());
+            Hibernate.initialize(album.getTopics());
+        });
+        return found;
+    }
+
+    /** By slug: the album's own row; its collections are read as they are used (inside the caller's transaction). */
     Optional<ImageCollection> findBySlugCkbOrSlugKmr(String slugCkb, String slugKmr);
 
 

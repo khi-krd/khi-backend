@@ -53,7 +53,7 @@ public class SoundTrack {
 
     /** All sound types assigned to the track; the primary type is the first entry. */
     @Builder.Default
-    @BatchSize(size = 50)
+    @BatchSize(size = 100)
     @ElementCollection(fetch = FetchType.LAZY)
     @CollectionTable(
             name = "sound_track_sound_types",
@@ -83,19 +83,25 @@ public class SoundTrack {
     // ─── Topics ───────────────────────────────────────────────────────────────
 
     @Builder.Default
-    @BatchSize(size = 50)
+    @BatchSize(size = 100)
     @ManyToMany(fetch = FetchType.LAZY)
     @JoinTable(
             name = "sound_track_topics",
             joinColumns = @JoinColumn(name = "sound_track_id"),
-            inverseJoinColumns = @JoinColumn(name = "topic_id")
+            inverseJoinColumns = @JoinColumn(name = "topic_id"),
+            // The table's own key starts with sound_track_id; the topic filter reads it by topic_id.
+            indexes = @Index(name = "idx_sound_track_topics_topic", columnList = "topic_id")
     )
+    // Always in the same order (by topic id): the first one is the record's "primary" topic
+    // (topicId / topicName on cards). Without an order Hibernate keeps a Set in a HashSet, whose
+    // order for entities is random — the primary topic changed from one request to the next.
+    @OrderBy("id ASC")
     private Set<PublishmentTopic> topics = new LinkedHashSet<>();
 
     // ─── Content Languages ────────────────────────────────────────────────────
 
     @Builder.Default
-    @BatchSize(size = 50)
+    @BatchSize(size = 100)
     @ElementCollection(fetch = FetchType.LAZY)
     @CollectionTable(
             name = "sound_track_content_languages",
@@ -103,6 +109,9 @@ public class SoundTrack {
     )
     @Enumerated(EnumType.STRING)
     @Column(name = "language", nullable = false, length = 10)
+    // Always Sorani first, then Kurmanji. Without an order Hibernate keeps a Set in a HashSet, and
+    // an enum's place in a HashSet changes from one start of the server to the next.
+    @OrderBy
     private Set<Language> contentLanguages = new LinkedHashSet<>();
 
     // ─── Embedded Bilingual Content ───────────────────────────────────────────
@@ -136,7 +145,7 @@ public class SoundTrack {
     // ─── Locations (independent per language) ─────────────────────────────────
 
     @Builder.Default
-    @BatchSize(size = 50)
+    @BatchSize(size = 100)
     @ElementCollection(fetch = FetchType.LAZY)
     @CollectionTable(
             name = "sound_track_locations_ckb",
@@ -146,7 +155,7 @@ public class SoundTrack {
     private Set<String> locationsCkb = new LinkedHashSet<>();
 
     @Builder.Default
-    @BatchSize(size = 50)
+    @BatchSize(size = 100)
     @ElementCollection(fetch = FetchType.LAZY)
     @CollectionTable(
             name = "sound_track_locations_kmr",
@@ -163,7 +172,7 @@ public class SoundTrack {
     // ─── Directors ────────────────────────────────────────────────────────────
 
     @Builder.Default
-    @BatchSize(size = 50)
+    @BatchSize(size = 100)
     @ElementCollection(fetch = FetchType.LAZY)
     @CollectionTable(
             name = "sound_track_directors",
@@ -183,7 +192,7 @@ public class SoundTrack {
     // ─── CKB Keywords ─────────────────────────────────────────────────────────
 
     @Builder.Default
-    @BatchSize(size = 50)
+    @BatchSize(size = 100)
     @ElementCollection(fetch = FetchType.LAZY)
     @CollectionTable(
             name = "sound_track_keywords_ckb",
@@ -195,7 +204,7 @@ public class SoundTrack {
     // ─── KMR Keywords ─────────────────────────────────────────────────────────
 
     @Builder.Default
-    @BatchSize(size = 50)
+    @BatchSize(size = 100)
     @ElementCollection(fetch = FetchType.LAZY)
     @CollectionTable(
             name = "sound_track_keywords_kmr",
@@ -207,7 +216,7 @@ public class SoundTrack {
     // ─── CKB Tags ─────────────────────────────────────────────────────────────
 
     @Builder.Default
-    @BatchSize(size = 50)
+    @BatchSize(size = 100)
     @ElementCollection(fetch = FetchType.LAZY)
     @CollectionTable(
             name = "sound_track_tags_ckb",
@@ -219,7 +228,7 @@ public class SoundTrack {
     // ─── KMR Tags ─────────────────────────────────────────────────────────────
 
     @Builder.Default
-    @BatchSize(size = 50)
+    @BatchSize(size = 100)
     @ElementCollection(fetch = FetchType.LAZY)
     @CollectionTable(
             name = "sound_track_tags_kmr",
@@ -236,7 +245,7 @@ public class SoundTrack {
     // Using Set prevents MultipleBagFetchException.
 
     @Builder.Default
-    @BatchSize(size = 50)
+    @BatchSize(size = 100)
     @OneToMany(
             mappedBy = "soundTrack",
             cascade = CascadeType.ALL,
@@ -267,7 +276,7 @@ public class SoundTrack {
     // This fixes the crash when files and attachments are fetched together.
 
     @Builder.Default
-    @BatchSize(size = 50)
+    @BatchSize(size = 100)
     @OneToMany(
             mappedBy = "soundTrack",
             cascade = CascadeType.ALL,
@@ -284,7 +293,7 @@ public class SoundTrack {
     // brochure lists.
 
     @Builder.Default
-    @BatchSize(size = 50)
+    @BatchSize(size = 100)
     @OneToMany(
             mappedBy = "soundTrack",
             cascade = CascadeType.ALL,

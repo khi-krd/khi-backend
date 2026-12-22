@@ -57,29 +57,34 @@ public interface ServiceRepository extends JpaRepository<Service, Long> {
      * GLOBAL SEARCH — Phase 1.
      * One search box that covers: service type, location, content title, content description.
      * Both CKB + KMR languages.
+     *
+     * The bilingual contents are tested with EXISTS, not joined: the joined form needed SELECT
+     * DISTINCT (a service matching in both languages came back twice), which PostgreSQL refuses
+     * together with this ORDER BY ("for SELECT DISTINCT, ORDER BY expressions must appear in
+     * select list") — the search answered HTTP 500.
      */
     @Query("""
-            SELECT DISTINCT s.id FROM Service s
-            LEFT JOIN s.contents c
+            SELECT s.id FROM Service s
             WHERE s.active = true
               AND (lower(s.serviceType) LIKE lower(concat('%', :q, '%'))
                 OR lower(s.location) LIKE lower(concat('%', :q, '%'))
-                OR lower(c.title) LIKE lower(concat('%', :q, '%'))
-                OR lower(c.description) LIKE lower(concat('%', :q, '%')))
+                OR EXISTS (SELECT 1 FROM s.contents c
+                           WHERE lower(c.title) LIKE lower(concat('%', :q, '%'))
+                              OR lower(c.description) LIKE lower(concat('%', :q, '%'))))
             ORDER BY COALESCE(s.sortOrder, 2147483647) ASC, s.publishedAt DESC, s.createdAt DESC
             """)
     Page<Long> findIdsByGlobalSearch(@Param("q") String q, Pageable pageable);
 
     /**
-     * ADMIN GLOBAL SEARCH — includes inactive services.
+     * ADMIN GLOBAL SEARCH — includes inactive services. EXISTS for the same reason as above.
      */
     @Query("""
-            SELECT DISTINCT s.id FROM Service s
-            LEFT JOIN s.contents c
+            SELECT s.id FROM Service s
             WHERE lower(s.serviceType) LIKE lower(concat('%', :q, '%'))
                OR lower(s.location) LIKE lower(concat('%', :q, '%'))
-               OR lower(c.title) LIKE lower(concat('%', :q, '%'))
-               OR lower(c.description) LIKE lower(concat('%', :q, '%'))
+               OR EXISTS (SELECT 1 FROM s.contents c
+                          WHERE lower(c.title) LIKE lower(concat('%', :q, '%'))
+                             OR lower(c.description) LIKE lower(concat('%', :q, '%')))
             ORDER BY COALESCE(s.sortOrder, 2147483647) ASC, s.publishedAt DESC, s.createdAt DESC
             """)
     Page<Long> findIdsByAdminSearch(@Param("q") String q, Pageable pageable);

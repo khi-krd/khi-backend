@@ -89,6 +89,9 @@ public final class SiteContentDtos {
         /** Photograph for the donate band above the footer. */
         private String donateImageUrl;
 
+        /** Full-bleed background photograph on the dashboard login page. */
+        private String loginImageUrl;
+
         /**
          * Uploaded typeface for the Sorani pages — a woff2/ttf/otf URL in the
          * media bucket, plus a display label for the dashboard. Empty string
@@ -149,6 +152,7 @@ public final class SiteContentDtos {
         private String logoUrl;
         private String aboutLogoUrl;
         private String donateImageUrl;
+        private String loginImageUrl;
         private String ckbFontUrl;
         private String ckbFontName;
         private String kmrFontUrl;

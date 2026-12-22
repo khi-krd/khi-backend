@@ -35,7 +35,7 @@ import java.time.LocalDateTime;
 @Getter @Setter
 @NoArgsConstructor @AllArgsConstructor
 @Builder
-@BatchSize(size = 50)   // ← ADD THIS
+@BatchSize(size = 100)   // ← ADD THIS
 public class PublishmentTopic {
 
     @Id

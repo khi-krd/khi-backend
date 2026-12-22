@@ -1,6 +1,8 @@
 package ak.dev.khi_backend.khi_app.repository.publishment.writing;
 
+import ak.dev.khi_backend.khi_app.dto.search.SearchRow;
 import ak.dev.khi_backend.khi_app.model.publishment.writing.Writing;
+import org.hibernate.Hibernate;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.EntityGraph;
@@ -8,6 +10,7 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 import java.util.Optional;
@@ -52,17 +55,29 @@ public interface WritingRepository extends JpaRepository<Writing, Long> {
     // ── SINGLE ENTITY FETCH ── (detail page / getWritingById)
     // ═══════════════════════════════════════════════════════════════════════════
 
+    /** The book's own row with its parent book (a single-valued link: one row either way). */
+    @EntityGraph(attributePaths = {"parentBook"})
+    @Query("SELECT w FROM Writing w WHERE w.id = :id")
+    Optional<Writing> findRecordById(@Param("id") Long id);
+
     /**
-     * Full detail fetch — all associations loaded in the fewest round-trips.
+     * Detail fetch — the book with its series books and topics already read (its EAGER collections
+     * always are), safe to use after the transaction too.
      *
-     * @EntityGraph JOIN FETCHes: seriesBooks (LAZY) + parentBook (LAZY) + topic (LAZY)
-     * Element collections (EAGER) use Hibernate batch select via @BatchSize.
+     * Nothing but the parent book is join-fetched: two joined collections multiply (series books ×
+     * topics rows), and every further one multiplies again. Each is read by its own small query.
      *
      * Use this instead of plain findById() everywhere a Response DTO is returned.
      */
-    @EntityGraph(attributePaths = {"seriesBooks", "parentBook", "topics"})
-    @Query("SELECT w FROM Writing w WHERE w.id = :id")
-    Optional<Writing> findByIdWithDetails(@Param("id") Long id);
+    @Transactional(readOnly = true)
+    default Optional<Writing> findByIdWithDetails(Long id) {
+        Optional<Writing> found = findRecordById(id);
+        found.ifPresent(book -> {
+            Hibernate.initialize(book.getSeriesBooks());
+            Hibernate.initialize(book.getTopics());
+        });
+        return found;
+    }
 
     // ═══════════════════════════════════════════════════════════════════════════
     // ── PAGINATED LIST ── (admin list / public browse)
@@ -366,6 +381,19 @@ public interface WritingRepository extends JpaRepository<Writing, Long> {
      */
     @Query("SELECT w FROM Writing w WHERE w.id IN :ids")
     List<Writing> findAllByIds(@Param("ids") List<Long> ids);
+
+    /**
+     * SEARCH RESULTS — Phase 2: only the columns a result card shows, for these ids, in one plain
+     * query. The entity is not loaded (nor the collections it holds).
+     */
+    @Query("""
+        SELECT new ak.dev.khi_backend.khi_app.dto.search.SearchRow(
+            w.id, w.ckbContent.title, w.kmrContent.title,
+            w.ckbContent.description, w.kmrContent.description,
+            w.ckbCoverUrl, w.kmrCoverUrl, w.createdAt)
+        FROM Writing w WHERE w.id IN :ids
+        """)
+    List<SearchRow> findSearchRowsByIds(@Param("ids") List<Long> ids);
 
 
     // NEW — used by SiteContentService.getFeatured(). Same join as above, scoped to featured

@@ -1,8 +1,10 @@
 package ak.dev.khi_backend.khi_app.repository.news;
 
+import ak.dev.khi_backend.khi_app.dto.search.SearchRow;
 import ak.dev.khi_backend.khi_app.model.news.News;
 import ak.dev.khi_backend.khi_app.model.news.NewsCategory;
 import ak.dev.khi_backend.khi_app.model.news.NewsSubCategory;
+import org.hibernate.Hibernate;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.EntityGraph;
@@ -11,6 +13,7 @@ import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 import java.util.Optional;
@@ -44,15 +47,20 @@ public interface NewsRepository extends JpaRepository<News, Long> {
      * Searches tagsCkb AND tagsKmr in one query.
      * Use language param in service to restrict if needed.
      *
+     * Each collection is tested with EXISTS, not joined. The joined form needed
+     * SELECT DISTINCT (a news item with three matching tags came back three times),
+     * and PostgreSQL refuses DISTINCT together with this ORDER BY ("for SELECT
+     * DISTINCT, ORDER BY expressions must appear in select list") — every tag and
+     * keyword search of news answered HTTP 500. EXISTS returns each item once,
+     * stops at the first matching tag, and keeps the ordering.
+     *
      * DB index: CREATE INDEX idx_news_tag_ckb ON news_tags_ckb(lower(tag_ckb));
      *           CREATE INDEX idx_news_tag_kmr ON news_tags_kmr(lower(tag_kmr));
      */
     @Query("""
-        SELECT DISTINCT n.id FROM News n
-        LEFT JOIN n.tagsCkb tckb
-        LEFT JOIN n.tagsKmr tkmr
-        WHERE lower(tckb) LIKE lower(concat('%', :tag, '%'))
-           OR lower(tkmr) LIKE lower(concat('%', :tag, '%'))
+        SELECT n.id FROM News n
+        WHERE EXISTS (SELECT 1 FROM n.tagsCkb t WHERE lower(t) LIKE lower(concat('%', :tag, '%')))
+           OR EXISTS (SELECT 1 FROM n.tagsKmr t WHERE lower(t) LIKE lower(concat('%', :tag, '%')))
         ORDER BY COALESCE(n.sortOrder, 2147483647) ASC,
                  n.createdAt DESC, n.datePublished DESC
         """)
@@ -62,9 +70,8 @@ public interface NewsRepository extends JpaRepository<News, Long> {
      * TAG SEARCH — CKB only — Phase 1
      */
     @Query("""
-        SELECT DISTINCT n.id FROM News n
-        LEFT JOIN n.tagsCkb tckb
-        WHERE lower(tckb) LIKE lower(concat('%', :tag, '%'))
+        SELECT n.id FROM News n
+        WHERE EXISTS (SELECT 1 FROM n.tagsCkb t WHERE lower(t) LIKE lower(concat('%', :tag, '%')))
         ORDER BY COALESCE(n.sortOrder, 2147483647) ASC,
                  n.createdAt DESC, n.datePublished DESC
         """)
@@ -74,9 +81,8 @@ public interface NewsRepository extends JpaRepository<News, Long> {
      * TAG SEARCH — KMR only — Phase 1
      */
     @Query("""
-        SELECT DISTINCT n.id FROM News n
-        LEFT JOIN n.tagsKmr tkmr
-        WHERE lower(tkmr) LIKE lower(concat('%', :tag, '%'))
+        SELECT n.id FROM News n
+        WHERE EXISTS (SELECT 1 FROM n.tagsKmr t WHERE lower(t) LIKE lower(concat('%', :tag, '%')))
         ORDER BY COALESCE(n.sortOrder, 2147483647) ASC,
                  n.createdAt DESC, n.datePublished DESC
         """)
@@ -89,11 +95,9 @@ public interface NewsRepository extends JpaRepository<News, Long> {
      *           CREATE INDEX idx_news_kw_kmr ON news_keywords_kmr(lower(keyword_kmr));
      */
     @Query("""
-        SELECT DISTINCT n.id FROM News n
-        LEFT JOIN n.keywordsCkb kckb
-        LEFT JOIN n.keywordsKmr kkmr
-        WHERE lower(kckb) LIKE lower(concat('%', :keyword, '%'))
-           OR lower(kkmr) LIKE lower(concat('%', :keyword, '%'))
+        SELECT n.id FROM News n
+        WHERE EXISTS (SELECT 1 FROM n.keywordsCkb k WHERE lower(k) LIKE lower(concat('%', :keyword, '%')))
+           OR EXISTS (SELECT 1 FROM n.keywordsKmr k WHERE lower(k) LIKE lower(concat('%', :keyword, '%')))
         ORDER BY COALESCE(n.sortOrder, 2147483647) ASC,
                  n.createdAt DESC, n.datePublished DESC
         """)
@@ -103,9 +107,8 @@ public interface NewsRepository extends JpaRepository<News, Long> {
      * KEYWORD SEARCH — CKB only — Phase 1
      */
     @Query("""
-        SELECT DISTINCT n.id FROM News n
-        LEFT JOIN n.keywordsCkb kckb
-        WHERE lower(kckb) LIKE lower(concat('%', :keyword, '%'))
+        SELECT n.id FROM News n
+        WHERE EXISTS (SELECT 1 FROM n.keywordsCkb k WHERE lower(k) LIKE lower(concat('%', :keyword, '%')))
         ORDER BY COALESCE(n.sortOrder, 2147483647) ASC,
                  n.createdAt DESC, n.datePublished DESC
         """)
@@ -115,9 +118,8 @@ public interface NewsRepository extends JpaRepository<News, Long> {
      * KEYWORD SEARCH — KMR only — Phase 1
      */
     @Query("""
-        SELECT DISTINCT n.id FROM News n
-        LEFT JOIN n.keywordsKmr kkmr
-        WHERE lower(kkmr) LIKE lower(concat('%', :keyword, '%'))
+        SELECT n.id FROM News n
+        WHERE EXISTS (SELECT 1 FROM n.keywordsKmr k WHERE lower(k) LIKE lower(concat('%', :keyword, '%')))
         ORDER BY COALESCE(n.sortOrder, 2147483647) ASC,
                  n.createdAt DESC, n.datePublished DESC
         """)
@@ -208,18 +210,50 @@ public interface NewsRepository extends JpaRepository<News, Long> {
         """)
     List<News> findAllByIds(@Param("ids") List<Long> ids);
 
+    /**
+     * SEARCH RESULTS — Phase 2: only the columns a result card shows, for these ids, in one plain
+     * query. The entity is not loaded (nor the collections it holds).
+     */
+    @Query("""
+        SELECT new ak.dev.khi_backend.khi_app.dto.search.SearchRow(
+            n.id, n.ckbContent.title, n.kmrContent.title,
+            n.ckbContent.description, n.kmrContent.description,
+            n.coverUrl, n.createdAt)
+        FROM News n WHERE n.id IN :ids
+        """)
+    List<SearchRow> findSearchRowsByIds(@Param("ids") List<Long> ids);
+
     // ============================================================
-    // SINGLE LOOKUP — @EntityGraph safe here (1 item, bounded)
+    // SINGLE LOOKUP — the record with its category and sub-category,
+    // then each collection by its own small query
+    //
+    // Only the two single-valued links are joined (one row either way). The
+    // collections are NOT joined: together they multiply (tags × tags ×
+    // keywords × keywords × languages rows for one news item).
     // ============================================================
 
-    @EntityGraph(attributePaths = {
-            "contentLanguages",
-            "tagsCkb", "tagsKmr",
-            "keywordsCkb", "keywordsKmr",
-            "category", "subCategory"
-    })
+    /** The news item's own row with its category and sub-category. Its collections are still unread. */
+    @EntityGraph(attributePaths = {"category", "subCategory"})
     @Query("SELECT n FROM News n WHERE n.id = :id")
-    Optional<News> findByIdWithGraph(@Param("id") Long id);
+    Optional<News> findRecordById(@Param("id") Long id);
+
+    /**
+     * The news item with its tags, keywords and languages already read — safe to use after the
+     * transaction too (updateNews builds its answer after committing). One small query per
+     * collection, never one joined statement.
+     */
+    @Transactional(readOnly = true)
+    default Optional<News> findByIdWithGraph(Long id) {
+        Optional<News> found = findRecordById(id);
+        found.ifPresent(news -> {
+            Hibernate.initialize(news.getContentLanguages());
+            Hibernate.initialize(news.getTagsCkb());
+            Hibernate.initialize(news.getTagsKmr());
+            Hibernate.initialize(news.getKeywordsCkb());
+            Hibernate.initialize(news.getKeywordsKmr());
+        });
+        return found;
+    }
 
 
 

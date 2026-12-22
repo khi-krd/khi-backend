@@ -145,29 +145,33 @@ public class Service {
      * List order is display order; any slot may be a video.
      */
     @ElementCollection
-    @CollectionTable(name = "service_gallery_media", joinColumns = @JoinColumn(name = "service_id"))
+    @CollectionTable(name = "service_gallery_media", joinColumns = @JoinColumn(name = "service_id"),
+            indexes = @Index(name = "idx_service_gallery_media_service", columnList = "service_id"))
     @OrderColumn(name = "display_order")
-    @BatchSize(size = 50)
+    @BatchSize(size = 100)
     @Builder.Default
     private List<ServiceMedia> galleryMedia = new ArrayList<>();
 
     /** Legacy gallery fallback — used only when {@link #galleryMedia} is empty. */
     @ElementCollection
-    @CollectionTable(name = "service_feature_images", joinColumns = @JoinColumn(name = "service_id"))
+    @CollectionTable(name = "service_feature_images", joinColumns = @JoinColumn(name = "service_id"),
+            indexes = @Index(name = "idx_service_feature_images_service", columnList = "service_id"))
     @Column(name = "image_url", columnDefinition = "TEXT")
     @OrderColumn(name = "display_order")
     @Builder.Default
     private List<String> featureImageUrls = new ArrayList<>();
 
     @ElementCollection
-    @CollectionTable(name = "service_thumbnail_images", joinColumns = @JoinColumn(name = "service_id"))
+    @CollectionTable(name = "service_thumbnail_images", joinColumns = @JoinColumn(name = "service_id"),
+            indexes = @Index(name = "idx_service_thumbnail_images_service", columnList = "service_id"))
     @Column(name = "image_url", columnDefinition = "TEXT")
     @OrderColumn(name = "display_order")
     @Builder.Default
     private List<String> thumbnailUrls = new ArrayList<>();
 
     @ElementCollection
-    @CollectionTable(name = "service_partners", joinColumns = @JoinColumn(name = "service_id"))
+    @CollectionTable(name = "service_partners", joinColumns = @JoinColumn(name = "service_id"),
+            indexes = @Index(name = "idx_service_partners_service", columnList = "service_id"))
     @Column(name = "partner_id")
     @OrderColumn(name = "display_order")
     @Builder.Default
@@ -180,7 +184,7 @@ public class Service {
      * Unique constraint on (service_id, language_code) prevents duplicates.
      */
     @OneToMany(mappedBy = "service", cascade = CascadeType.ALL, orphanRemoval = true, fetch = FetchType.LAZY)
-    @BatchSize(size = 50)
+    @BatchSize(size = 100)
     @Builder.Default
     private Set<ServiceContent> contents = new HashSet<>();
 

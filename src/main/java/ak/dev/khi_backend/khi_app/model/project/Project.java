@@ -105,11 +105,12 @@ public class Project extends AuditableEntity {
     /** Every selected project type — the full multi-select set. The legacy
      *  columns above keep the primary (first) entry. */
     @Builder.Default
-    @BatchSize(size = 50)
+    @BatchSize(size = 100)
     @ElementCollection(fetch = FetchType.LAZY)
     @CollectionTable(
             name = "project_type_selections",
-            joinColumns = @JoinColumn(name = "project_id")
+            joinColumns = @JoinColumn(name = "project_id"),
+            indexes = @Index(name = "idx_project_type_selections_project", columnList = "project_id")
     )
     private Set<ProjectTypeSelection> projectTypes = new LinkedHashSet<>();
 
@@ -119,7 +120,7 @@ public class Project extends AuditableEntity {
     private ProjectStatus status = ProjectStatus.ONGOING;
 
     @Builder.Default
-    @BatchSize(size = 50)
+    @BatchSize(size = 100)
     @ElementCollection(fetch = FetchType.LAZY)
     @CollectionTable(
             name = "project_content_languages",
@@ -127,9 +128,12 @@ public class Project extends AuditableEntity {
     )
     @Enumerated(EnumType.STRING)
     @Column(name = "language", nullable = false, length = 10)
+    // Always Sorani first, then Kurmanji. Without an order Hibernate keeps a Set in a HashSet, and
+    // an enum's place in a HashSet changes from one start of the server to the next.
+    @OrderBy
     private Set<Language> contentLanguages = new LinkedHashSet<>();
 
-    @BatchSize(size = 50)
+    @BatchSize(size = 100)
     @ManyToMany
     @JoinTable(
             name = "project_tag_map_ckb",
@@ -139,7 +143,7 @@ public class Project extends AuditableEntity {
     @Builder.Default
     private Set<ProjectTag> tagsCkb = new LinkedHashSet<>();
 
-    @BatchSize(size = 50)
+    @BatchSize(size = 100)
     @ManyToMany
     @JoinTable(
             name = "project_tag_map_kmr",
@@ -149,22 +153,25 @@ public class Project extends AuditableEntity {
     @Builder.Default
     private Set<ProjectTag> tagsKmr = new LinkedHashSet<>();
 
-    @BatchSize(size = 50)
+    @BatchSize(size = 100)
     @ManyToMany
     @JoinTable(
             name = "project_keyword_map_ckb",
             joinColumns = @JoinColumn(name = "project_id"),
-            inverseJoinColumns = @JoinColumn(name = "keyword_id")
+            inverseJoinColumns = @JoinColumn(name = "keyword_id"),
+            // The table's own key starts with keyword_id; a project's keywords are read by project_id.
+            indexes = @Index(name = "idx_project_keyword_map_ckb_project", columnList = "project_id")
     )
     @Builder.Default
     private Set<ProjectKeyword> keywordsCkb = new LinkedHashSet<>();
 
-    @BatchSize(size = 50)
+    @BatchSize(size = 100)
     @ManyToMany
     @JoinTable(
             name = "project_keyword_map_kmr",
             joinColumns = @JoinColumn(name = "project_id"),
-            inverseJoinColumns = @JoinColumn(name = "keyword_id")
+            inverseJoinColumns = @JoinColumn(name = "keyword_id"),
+            indexes = @Index(name = "idx_project_keyword_map_kmr_project", columnList = "project_id")
     )
     @Builder.Default
     private Set<ProjectKeyword> keywordsKmr = new LinkedHashSet<>();

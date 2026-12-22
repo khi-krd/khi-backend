@@ -4,12 +4,7 @@ package ak.dev.khi_backend.khi_app.service.search;
 import ak.dev.khi_backend.khi_app.dto.search.GlobalSearchResponse;
 import ak.dev.khi_backend.khi_app.dto.search.GlobalSearchResponse.SearchSection;
 import ak.dev.khi_backend.khi_app.dto.search.SearchItem;
-import ak.dev.khi_backend.khi_app.model.news.News;
-import ak.dev.khi_backend.khi_app.model.project.Project;
-import ak.dev.khi_backend.khi_app.model.publishment.image.ImageCollection;
-import ak.dev.khi_backend.khi_app.model.publishment.sound.SoundTrack;
-import ak.dev.khi_backend.khi_app.model.publishment.video.Video;
-import ak.dev.khi_backend.khi_app.model.publishment.writing.Writing;
+import ak.dev.khi_backend.khi_app.dto.search.SearchRow;
 import ak.dev.khi_backend.khi_app.repository.news.NewsRepository;
 import ak.dev.khi_backend.khi_app.repository.project.ProjectRepository;
 import ak.dev.khi_backend.khi_app.repository.publishment.image.ImageCollectionRepository;
@@ -26,6 +21,7 @@ import org.springframework.stereotype.Service;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -157,190 +153,60 @@ public class GlobalSearchService {
 
     // ─────────────────────────────────────────────────────────────────────────
     // PRIVATE — per-model search methods
+    //
+    // Phase 1 finds the ids of the page (ranked and counted by the database).
+    // Phase 2 reads only the columns a result card shows — SearchRow — for those
+    // ids, in one plain query per type. The entities are not loaded: a Video or a
+    // Writing would bring its eagerly held collections along (languages, tags,
+    // keywords — five or six more queries per type) for a card that shows a title,
+    // a snippet and a cover.
     // ─────────────────────────────────────────────────────────────────────────
 
-    // ── Projects ──────────────────────────────────────────────────────────────
-
     private SearchSection searchProjects(String q, Pageable pageable) {
-        Page<Long> idPage = projectRepo.findIdsByGlobalSearch(q, pageable);
-        if (idPage.isEmpty()) return SearchSection.empty(pageable.getPageNumber(), pageable.getPageSize());
-
-        // Phase 2: load bare entities (order preserved below)
-        Map<Long, Project> byId = projectRepo.findAllByIds(idPage.getContent())
-                .stream()
-                .collect(Collectors.toMap(Project::getId, Function.identity()));
-
-        List<SearchItem> items = idPage.getContent().stream()
-                .map(id -> {
-                    Project p = byId.get(id);
-                    if (p == null) return null;
-                    return SearchItem.builder()
-                            .id(p.getId())
-                            .type("PROJECT")
-                            .titleCkb(title(p.getCkbContent() != null ? p.getCkbContent().getTitle() : null))
-                            .titleKmr(title(p.getKmrContent() != null ? p.getKmrContent().getTitle() : null))
-                            .descriptionCkb(snippet(p.getCkbContent() != null ? p.getCkbContent().getDescription() : null))
-                            .descriptionKmr(snippet(p.getKmrContent() != null ? p.getKmrContent().getDescription() : null))
-                            .coverUrl(p.getCoverUrl())
-                            .createdAt(p.getCreatedAt())
-                            .build();
-                })
-                .filter(i -> i != null)
-                .collect(Collectors.toList());
-
-        return toSection(items, idPage, pageable);
+        return section("PROJECT", projectRepo.findIdsByGlobalSearch(q, pageable), projectRepo::findSearchRowsByIds, pageable);
     }
-
-    // ── News ──────────────────────────────────────────────────────────────────
 
     private SearchSection searchNews(String q, Pageable pageable) {
-        Page<Long> idPage = newsRepo.findIdsByGlobalSearch(q, pageable);
-        if (idPage.isEmpty()) return SearchSection.empty(pageable.getPageNumber(), pageable.getPageSize());
-
-        Map<Long, News> byId = newsRepo.findAllByIds(idPage.getContent())
-                .stream()
-                .collect(Collectors.toMap(News::getId, Function.identity()));
-
-        List<SearchItem> items = idPage.getContent().stream()
-                .map(id -> {
-                    News n = byId.get(id);
-                    if (n == null) return null;
-                    return SearchItem.builder()
-                            .id(n.getId())
-                            .type("NEWS")
-                            .titleCkb(title(n.getCkbContent() != null ? n.getCkbContent().getTitle() : null))
-                            .titleKmr(title(n.getKmrContent() != null ? n.getKmrContent().getTitle() : null))
-                            .descriptionCkb(snippet(n.getCkbContent() != null ? n.getCkbContent().getDescription() : null))
-                            .descriptionKmr(snippet(n.getKmrContent() != null ? n.getKmrContent().getDescription() : null))
-                            .coverUrl(n.getCoverUrl())
-                            .createdAt(n.getCreatedAt())
-                            .build();
-                })
-                .filter(i -> i != null)
-                .collect(Collectors.toList());
-
-        return toSection(items, idPage, pageable);
+        return section("NEWS", newsRepo.findIdsByGlobalSearch(q, pageable), newsRepo::findSearchRowsByIds, pageable);
     }
-
-    // ── Videos ────────────────────────────────────────────────────────────────
 
     private SearchSection searchVideos(String q, Pageable pageable) {
-        Page<Long> idPage = videoRepo.findIdsByGlobalSearch(q, pageable);
-        if (idPage.isEmpty()) return SearchSection.empty(pageable.getPageNumber(), pageable.getPageSize());
-
-        Map<Long, Video> byId = videoRepo.findAllByIds(idPage.getContent())
-                .stream()
-                .collect(Collectors.toMap(Video::getId, Function.identity()));
-
-        List<SearchItem> items = idPage.getContent().stream()
-                .map(id -> {
-                    Video v = byId.get(id);
-                    if (v == null) return null;
-                    return SearchItem.builder()
-                            .id(v.getId())
-                            .type("VIDEO")
-                            .titleCkb(title(v.getCkbContent() != null ? v.getCkbContent().getTitle() : null))
-                            .titleKmr(title(v.getKmrContent() != null ? v.getKmrContent().getTitle() : null))
-                            .descriptionCkb(snippet(v.getCkbContent() != null ? v.getCkbContent().getDescription() : null))
-                            .descriptionKmr(snippet(v.getKmrContent() != null ? v.getKmrContent().getDescription() : null))
-                            .coverUrl(firstNonNull(v.getCkbCoverUrl(), v.getKmrCoverUrl()))
-                            .createdAt(v.getCreatedAt())
-                            .build();
-                })
-                .filter(i -> i != null)
-                .collect(Collectors.toList());
-
-        return toSection(items, idPage, pageable);
+        return section("VIDEO", videoRepo.findIdsByGlobalSearch(q, pageable), videoRepo::findSearchRowsByIds, pageable);
     }
-
-    // ── Writings ──────────────────────────────────────────────────────────────
 
     private SearchSection searchWritings(String q, Pageable pageable) {
-        Page<Long> idPage = writingRepo.findIdsByGlobalSearch(q, pageable);
-        if (idPage.isEmpty()) return SearchSection.empty(pageable.getPageNumber(), pageable.getPageSize());
-
-        Map<Long, Writing> byId = writingRepo.findAllByIds(idPage.getContent())
-                .stream()
-                .collect(Collectors.toMap(Writing::getId, Function.identity()));
-
-        List<SearchItem> items = idPage.getContent().stream()
-                .map(id -> {
-                    Writing w = byId.get(id);
-                    if (w == null) return null;
-                    return SearchItem.builder()
-                            .id(w.getId())
-                            .type("WRITING")
-                            .titleCkb(title(w.getCkbContent() != null ? w.getCkbContent().getTitle() : null))
-                            .titleKmr(title(w.getKmrContent() != null ? w.getKmrContent().getTitle() : null))
-                            .descriptionCkb(snippet(w.getCkbContent() != null ? w.getCkbContent().getDescription() : null))
-                            .descriptionKmr(snippet(w.getKmrContent() != null ? w.getKmrContent().getDescription() : null))
-                            .coverUrl(firstNonNull(w.getCkbCoverUrl(), w.getKmrCoverUrl()))
-                            .createdAt(w.getCreatedAt())
-                            .build();
-                })
-                .filter(i -> i != null)
-                .collect(Collectors.toList());
-
-        return toSection(items, idPage, pageable);
+        return section("WRITING", writingRepo.findIdsByGlobalSearch(q, pageable), writingRepo::findSearchRowsByIds, pageable);
     }
-
-    // ── SoundTracks ───────────────────────────────────────────────────────────
 
     private SearchSection searchSoundTracks(String q, Pageable pageable) {
-        Page<Long> idPage = soundTrackRepo.findIdsByGlobalSearch(q, pageable);
-        if (idPage.isEmpty()) return SearchSection.empty(pageable.getPageNumber(), pageable.getPageSize());
-
-        Map<Long, SoundTrack> byId = soundTrackRepo.findAllByIds(idPage.getContent())
-                .stream()
-                .collect(Collectors.toMap(SoundTrack::getId, Function.identity()));
-
-        List<SearchItem> items = idPage.getContent().stream()
-                .map(id -> {
-                    SoundTrack s = byId.get(id);
-                    if (s == null) return null;
-                    return SearchItem.builder()
-                            .id(s.getId())
-                            .type("SOUNDTRACK")
-                            .titleCkb(title(s.getCkbContent() != null ? s.getCkbContent().getTitle() : null))
-                            .titleKmr(title(s.getKmrContent() != null ? s.getKmrContent().getTitle() : null))
-                            .descriptionCkb(snippet(s.getCkbContent() != null ? s.getCkbContent().getDescription() : null))
-                            .descriptionKmr(snippet(s.getKmrContent() != null ? s.getKmrContent().getDescription() : null))
-                            .coverUrl(firstNonNull(s.getCkbCoverUrl(), s.getKmrCoverUrl()))
-                            .createdAt(s.getCreatedAt())
-                            .build();
-                })
-                .filter(i -> i != null)
-                .collect(Collectors.toList());
-
-        return toSection(items, idPage, pageable);
+        return section("SOUNDTRACK", soundTrackRepo.findIdsByGlobalSearch(q, pageable), soundTrackRepo::findSearchRowsByIds, pageable);
     }
 
-    // ── ImageCollections ──────────────────────────────────────────────────────
-
     private SearchSection searchImageCollections(String q, Pageable pageable) {
-        Page<Long> idPage = imageCollectionRepo.findIdsByGlobalSearch(q, pageable);
+        return section("IMAGE", imageCollectionRepo.findIdsByGlobalSearch(q, pageable), imageCollectionRepo::findSearchRowsByIds, pageable);
+    }
+
+    /** One section of the answer: the result cards of this page, in the order the ids were ranked. */
+    private SearchSection section(String type, Page<Long> idPage,
+                                  Function<List<Long>, List<SearchRow>> readRows, Pageable pageable) {
         if (idPage.isEmpty()) return SearchSection.empty(pageable.getPageNumber(), pageable.getPageSize());
 
-        Map<Long, ImageCollection> byId = imageCollectionRepo.findAllByIds(idPage.getContent())
-                .stream()
-                .collect(Collectors.toMap(ImageCollection::getId, Function.identity()));
+        Map<Long, SearchRow> byId = readRows.apply(idPage.getContent()).stream()
+                .collect(Collectors.toMap(SearchRow::id, Function.identity()));
 
         List<SearchItem> items = idPage.getContent().stream()
-                .map(id -> {
-                    ImageCollection ic = byId.get(id);
-                    if (ic == null) return null;
-                    return SearchItem.builder()
-                            .id(ic.getId())
-                            .type("IMAGE")
-                            .titleCkb(title(ic.getCkbContent() != null ? ic.getCkbContent().getTitle() : null))
-                            .titleKmr(title(ic.getKmrContent() != null ? ic.getKmrContent().getTitle() : null))
-                            .descriptionCkb(snippet(ic.getCkbContent() != null ? ic.getCkbContent().getDescription() : null))
-                            .descriptionKmr(snippet(ic.getKmrContent() != null ? ic.getKmrContent().getDescription() : null))
-                            .coverUrl(firstNonNull(ic.getCkbCoverUrl(), ic.getKmrCoverUrl()))
-                            .createdAt(ic.getCreatedAt())
-                            .build();
-                })
-                .filter(i -> i != null)
+                .map(byId::get)
+                .filter(Objects::nonNull)
+                .map(row -> SearchItem.builder()
+                        .id(row.id())
+                        .type(type)
+                        .titleCkb(title(row.titleCkb()))
+                        .titleKmr(title(row.titleKmr()))
+                        .descriptionCkb(snippet(row.descriptionCkb()))
+                        .descriptionKmr(snippet(row.descriptionKmr()))
+                        .coverUrl(row.coverUrl())
+                        .createdAt(row.createdAt())
+                        .build())
                 .collect(Collectors.toList());
 
         return toSection(items, idPage, pageable);
@@ -383,13 +249,5 @@ public class GlobalSearchService {
                           .trim();
         if (plain.isEmpty()) return "";
         return plain.length() <= 200 ? plain : plain.substring(0, 200) + "…";
-    }
-
-    /** Returns the first non-null/non-blank string from a varargs list. */
-    private String firstNonNull(String... values) {
-        for (String v : values) {
-            if (v != null && !v.isBlank()) return v;
-        }
-        return null;
     }
 }

@@ -14,7 +14,7 @@ import java.util.List;
  * instead of N separate queries (one per news row).
  */
 @Entity
-@BatchSize(size = 50)
+@BatchSize(size = 100)
 @Table(
         name = "news_categories",
         indexes = {
@@ -37,7 +37,7 @@ public class NewsCategory {
     private String nameKmr;
 
     @Builder.Default
-    @BatchSize(size = 50)
+    @BatchSize(size = 100)
     @OneToMany(mappedBy = "category", cascade = CascadeType.ALL, orphanRemoval = true)
     private List<NewsSubCategory> subCategories = new ArrayList<>();
 }

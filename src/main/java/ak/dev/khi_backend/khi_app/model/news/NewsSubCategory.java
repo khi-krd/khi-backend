@@ -9,7 +9,7 @@ import org.hibernate.annotations.BatchSize;
  * Batch-loads subcategories for a page of News in 1 IN-query.
  */
 @Entity
-@BatchSize(size = 50)
+@BatchSize(size = 100)
 @Table(
         name = "news_sub_categories",
         uniqueConstraints = @UniqueConstraint(columnNames = {"category_id", "name_ckb"}),

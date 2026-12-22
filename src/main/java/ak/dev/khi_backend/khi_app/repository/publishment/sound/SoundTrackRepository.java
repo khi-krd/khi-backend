@@ -1,15 +1,17 @@
 package ak.dev.khi_backend.khi_app.repository.publishment.sound;
 
+import ak.dev.khi_backend.khi_app.dto.search.SearchRow;
 import ak.dev.khi_backend.khi_app.model.publishment.sound.SoundTrack;
 import ak.dev.khi_backend.khi_app.enums.publishment.TrackState;
+import org.hibernate.Hibernate;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
-import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 import java.util.Optional;
@@ -184,27 +186,58 @@ public interface SoundTrackRepository extends JpaRepository<SoundTrack, Long> {
     @Query("SELECT s FROM SoundTrack s WHERE s.id IN :ids")
     List<SoundTrack> findAllByIds(@Param("ids") List<Long> ids);
 
+    /**
+     * SEARCH RESULTS — Phase 2: only the columns a result card shows, for these ids, in one plain
+     * query. The entity is not loaded (nor the collections it holds).
+     */
+    @Query("""
+        SELECT new ak.dev.khi_backend.khi_app.dto.search.SearchRow(
+            s.id, s.ckbContent.title, s.kmrContent.title,
+            s.ckbContent.description, s.kmrContent.description,
+            s.ckbCoverUrl, s.kmrCoverUrl, s.createdAt)
+        FROM SoundTrack s WHERE s.id IN :ids
+        """)
+    List<SearchRow> findSearchRowsByIds(@Param("ids") List<Long> ids);
+
     // =========================================================================
-    // SINGLE LOOKUP — @EntityGraph safe (only 1 item, bounded Cartesian)
+    // SINGLE LOOKUP — the record, then each thing it holds by its own small query
     //
     // Used by getById(), update(), delete().
+    //
+    // No @EntityGraph: joining thirteen collections into one statement returns
+    // files × attachments × brochures × tags × tags × keywords × keywords × … rows
+    // for ONE record (thousands for an ordinary album, a quarter of a second per
+    // page view). Each collection is read by its own small indexed query instead.
     // =========================================================================
 
-    @EntityGraph(attributePaths = {
-            "contentLanguages",
-            "reader",
-            "directors",
-            "locationsCkb", "locationsKmr",
-            "tagsCkb", "tagsKmr",
-            "keywordsCkb", "keywordsKmr",
-            "files",
-            "attachments",
-            "brochures",
-            "topics",
-            "soundTypes"
-    })
+    /** The track's own row. Its collections are still unread — see {@link #findByIdWithGraph}. */
     @Query("SELECT s FROM SoundTrack s WHERE s.id = :id")
-    Optional<SoundTrack> findByIdWithGraph(@Param("id") Long id);
+    Optional<SoundTrack> findRecordById(@Param("id") Long id);
+
+    /**
+     * The track with everything it holds already read — safe to use after the transaction too.
+     * One small query per collection, never one joined statement.
+     */
+    @Transactional(readOnly = true)
+    default Optional<SoundTrack> findByIdWithGraph(Long id) {
+        Optional<SoundTrack> found = findRecordById(id);
+        found.ifPresent(track -> {
+            Hibernate.initialize(track.getContentLanguages());
+            Hibernate.initialize(track.getSoundTypes());
+            Hibernate.initialize(track.getDirectors());
+            Hibernate.initialize(track.getLocationsCkb());
+            Hibernate.initialize(track.getLocationsKmr());
+            Hibernate.initialize(track.getTagsCkb());
+            Hibernate.initialize(track.getTagsKmr());
+            Hibernate.initialize(track.getKeywordsCkb());
+            Hibernate.initialize(track.getKeywordsKmr());
+            Hibernate.initialize(track.getFiles());
+            Hibernate.initialize(track.getAttachments());
+            Hibernate.initialize(track.getBrochures());
+            Hibernate.initialize(track.getTopics());
+        });
+        return found;
+    }
 
 
     // NEW — used by SiteContentService.getFeatured()

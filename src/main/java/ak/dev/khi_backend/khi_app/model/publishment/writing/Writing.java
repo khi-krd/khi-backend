@@ -6,6 +6,8 @@ import jakarta.persistence.*;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import lombok.*;
 import org.hibernate.annotations.BatchSize;
+import org.hibernate.annotations.Fetch;
+import org.hibernate.annotations.FetchMode;
 
 import java.time.LocalDateTime;
 import java.util.LinkedHashSet;
@@ -85,8 +87,12 @@ public class Writing {
      * BookGenreSeeder); nothing reads or writes it anymore, and it can be
      * dropped once the website's switch to dynamic genres is confirmed.
      */
-    @BatchSize(size = 25)
+    @BatchSize(size = 100)
     @Builder.Default
+    // EAGER, but read by its OWN query (FetchMode.SELECT) — never joined into the statement that
+    // loads the book. Left to the default, EntityManager.find() JOINs every EAGER collection at once
+    // and the rows multiply (genres × languages × tags × tags × keywords × keywords for ONE book).
+    @Fetch(FetchMode.SELECT)
     @ManyToMany(fetch = FetchType.EAGER)
     @JoinTable(
             name = "book_genre_links",
@@ -103,9 +109,15 @@ public class Writing {
     @JoinTable(
             name = "writing_topics",
             joinColumns = @JoinColumn(name = "writing_id"),
-            inverseJoinColumns = @JoinColumn(name = "topic_id")
+            inverseJoinColumns = @JoinColumn(name = "topic_id"),
+            // The table's own key starts with topic_id; a book's topics are read by writing_id.
+            indexes = @Index(name = "idx_writing_topics_writing", columnList = "writing_id")
     )
-    @BatchSize(size = 50)
+    @BatchSize(size = 100)
+    // Always in the same order (by topic id): the first one is the record's "primary" topic
+    // (topicId / topicName on cards). Without an order Hibernate keeps a Set in a HashSet, whose
+    // order for entities is random — the primary topic changed from one request to the next.
+    @OrderBy("id ASC")
     private Set<PublishmentTopic> topics = new LinkedHashSet<>();
 
     // ─── Series / Edition Support ─────────────────────────────────────────────
@@ -189,8 +201,9 @@ public class Writing {
 
     // ─── Bilingual Support ────────────────────────────────────────────────────
 
-    @BatchSize(size = 25)
+    @BatchSize(size = 100)
     @Builder.Default
+    @Fetch(FetchMode.SELECT)
     @ElementCollection(fetch = FetchType.EAGER)
     @CollectionTable(
             name = "writing_content_languages",
@@ -198,6 +211,9 @@ public class Writing {
     )
     @Enumerated(EnumType.STRING)
     @Column(name = "language", nullable = false, length = 10)
+    // Always Sorani first, then Kurmanji. Without an order Hibernate keeps a Set in a HashSet, and
+    // an enum's place in a HashSet changes from one start of the server to the next.
+    @OrderBy
     private Set<Language> contentLanguages = new LinkedHashSet<>();
 
     @Embedded
@@ -242,15 +258,17 @@ public class Writing {
 
     // ─── Bilingual Keywords ───────────────────────────────────────────────────
 
-    @BatchSize(size = 25)
+    @BatchSize(size = 100)
     @Builder.Default
+    @Fetch(FetchMode.SELECT)
     @ElementCollection(fetch = FetchType.EAGER)
     @CollectionTable(name = "writing_keywords_ckb", joinColumns = @JoinColumn(name = "writing_id"))
     @Column(name = "keyword_ckb", nullable = false, length = 120)
     private Set<String> keywordsCkb = new LinkedHashSet<>();
 
-    @BatchSize(size = 25)
+    @BatchSize(size = 100)
     @Builder.Default
+    @Fetch(FetchMode.SELECT)
     @ElementCollection(fetch = FetchType.EAGER)
     @CollectionTable(name = "writing_keywords_kmr", joinColumns = @JoinColumn(name = "writing_id"))
     @Column(name = "keyword_kmr", nullable = false, length = 120)
@@ -258,15 +276,17 @@ public class Writing {
 
     // ─── Bilingual Tags ───────────────────────────────────────────────────────
 
-    @BatchSize(size = 25)
+    @BatchSize(size = 100)
     @Builder.Default
+    @Fetch(FetchMode.SELECT)
     @ElementCollection(fetch = FetchType.EAGER)
     @CollectionTable(name = "writing_tags_ckb", joinColumns = @JoinColumn(name = "writing_id"))
     @Column(name = "tag_ckb", nullable = false, length = 80)
     private Set<String> tagsCkb = new LinkedHashSet<>();
 
-    @BatchSize(size = 25)
+    @BatchSize(size = 100)
     @Builder.Default
+    @Fetch(FetchMode.SELECT)
     @ElementCollection(fetch = FetchType.EAGER)
     @CollectionTable(name = "writing_tags_kmr", joinColumns = @JoinColumn(name = "writing_id"))
     @Column(name = "tag_kmr", nullable = false, length = 80)
@@ -277,7 +297,7 @@ public class Writing {
     @Builder.Default
     @OneToMany(mappedBy = "writing", cascade = CascadeType.ALL, orphanRemoval = true)
     @OrderBy("sortOrder ASC, id ASC")
-    @BatchSize(size = 25)
+    @BatchSize(size = 100)
     private List<WritingPerson> persons = new ArrayList<>();
 
     // ─── Timestamps ───────────────────────────────────────────────────────────

@@ -4,6 +4,8 @@ import jakarta.persistence.*;
 import jakarta.validation.constraints.NotBlank;
 import lombok.*;
 import org.hibernate.annotations.BatchSize;
+import org.hibernate.annotations.Fetch;
+import org.hibernate.annotations.FetchMode;
 import org.hibernate.annotations.CreationTimestamp;
 import org.hibernate.annotations.UpdateTimestamp;
 
@@ -135,13 +137,16 @@ public class Contact {
 
     /** Every selected office type — the full multi-select set. */
     @Builder.Default
+    // EAGER, but read by its OWN query (FetchMode.SELECT) rather than joined into the statement
+    // that loads the contact page: one row for the page, then its office types.
+    @Fetch(FetchMode.SELECT)
     @ElementCollection(fetch = FetchType.EAGER)
     @CollectionTable(
             name = "contact_office_types",
             joinColumns = @JoinColumn(name = "contact_id")
     )
     @Column(name = "office_type", nullable = false, length = 40)
-    @BatchSize(size = 50)
+    @BatchSize(size = 100)
     private Set<String> officeTypes = new LinkedHashSet<>();
 
     @Column(name = "badge_ckb", length = 200)

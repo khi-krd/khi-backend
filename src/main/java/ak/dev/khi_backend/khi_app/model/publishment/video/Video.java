@@ -6,6 +6,8 @@ import jakarta.persistence.*;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import lombok.*;
 import org.hibernate.annotations.BatchSize;
+import org.hibernate.annotations.Fetch;
+import org.hibernate.annotations.FetchMode;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -53,7 +55,8 @@ import java.util.Set;
                 @Index(name = "idx_video_album",       columnList = "is_album_of_memories"),
                 @Index(name = "idx_video_pub_date",    columnList = "publishment_date"),
                 @Index(name = "idx_video_title_ckb",   columnList = "title_ckb"),
-                @Index(name = "idx_video_title_kmr",   columnList = "title_kmr")
+                @Index(name = "idx_video_title_kmr",   columnList = "title_kmr"),
+                @Index(name = "idx_video_category",    columnList = "category_id")
         }
 )
 @Getter @Setter
@@ -121,9 +124,15 @@ public class Video {
     @JoinTable(
             name = "video_topics",
             joinColumns = @JoinColumn(name = "video_id"),
-            inverseJoinColumns = @JoinColumn(name = "topic_id")
+            inverseJoinColumns = @JoinColumn(name = "topic_id"),
+            // The table's own key starts with topic_id; a video's topics are read by video_id.
+            indexes = @Index(name = "idx_video_topics_video", columnList = "video_id")
     )
-    @BatchSize(size = 50)
+    @BatchSize(size = 100)
+    // Always in the same order (by topic id): the first one is the record's "primary" topic
+    // (topicId / topicName on cards). Without an order Hibernate keeps a Set in a HashSet, whose
+    // order for entities is random — the primary topic changed from one request to the next.
+    @OrderBy("id ASC")
     private Set<PublishmentTopic> topics = new LinkedHashSet<>();
 
     // ─── CKB (Sorani) Content ─────────────────────────────────────────────────
@@ -161,9 +170,10 @@ public class Video {
      * Empty / unused for VIDEO_CLIP type.
      */
     @Builder.Default
-    @BatchSize(size = 25)
+    @BatchSize(size = 100)
     @ElementCollection
-    @CollectionTable(name = "video_source_files", joinColumns = @JoinColumn(name = "video_id"))
+    @CollectionTable(name = "video_source_files", joinColumns = @JoinColumn(name = "video_id"),
+            indexes = @Index(name = "idx_video_source_files_video", columnList = "video_id"))
     @OrderColumn(name = "display_order")
     private List<VideoSourceFile> videoSources = new ArrayList<>();
 
@@ -193,13 +203,15 @@ public class Video {
 
     @Builder.Default
     @ElementCollection
-    @CollectionTable(name = "video_cast_members", joinColumns = @JoinColumn(name = "video_id"))
+    @CollectionTable(name = "video_cast_members", joinColumns = @JoinColumn(name = "video_id"),
+            indexes = @Index(name = "idx_video_cast_members_video", columnList = "video_id"))
     @OrderColumn(name = "display_order")
     private List<VideoCastMember> castMembers = new ArrayList<>();
 
     @Builder.Default
     @ElementCollection
-    @CollectionTable(name = "video_highlight_clips", joinColumns = @JoinColumn(name = "video_id"))
+    @CollectionTable(name = "video_highlight_clips", joinColumns = @JoinColumn(name = "video_id"),
+            indexes = @Index(name = "idx_video_highlight_clips_video", columnList = "video_id"))
     @OrderColumn(name = "display_order")
     private List<VideoHighlightClip> highlightClips = new ArrayList<>();
 
@@ -222,18 +234,26 @@ public class Video {
 
     // ─── Languages ────────────────────────────────────────────────────────────
 
-    @BatchSize(size = 25)
+    @BatchSize(size = 100)
     @Builder.Default
+    // EAGER, but read by its OWN query (FetchMode.SELECT) — never joined into the statement that
+    // loads the video. Left to the default, EntityManager.find() JOINs every EAGER collection at once
+    // and the rows multiply (languages × tags × tags × keywords × keywords for ONE video).
+    @Fetch(FetchMode.SELECT)
     @ElementCollection(fetch = FetchType.EAGER)
     @CollectionTable(name = "video_content_languages", joinColumns = @JoinColumn(name = "video_id"))
     @Enumerated(EnumType.STRING)
     @Column(name = "language", nullable = false, length = 10)
+    // Always Sorani first, then Kurmanji. Without an order Hibernate keeps a Set in a HashSet, and
+    // an enum's place in a HashSet changes from one start of the server to the next.
+    @OrderBy
     private Set<Language> contentLanguages = new LinkedHashSet<>();
 
     // ─── CKB Tags ─────────────────────────────────────────────────────────────
 
-    @BatchSize(size = 25)
+    @BatchSize(size = 100)
     @Builder.Default
+    @Fetch(FetchMode.SELECT)
     @ElementCollection(fetch = FetchType.EAGER)
     @CollectionTable(name = "video_tags_ckb", joinColumns = @JoinColumn(name = "video_id"))
     @Column(name = "tag_ckb", nullable = false, length = 100)
@@ -241,8 +261,9 @@ public class Video {
 
     // ─── KMR Tags ─────────────────────────────────────────────────────────────
 
-    @BatchSize(size = 25)
+    @BatchSize(size = 100)
     @Builder.Default
+    @Fetch(FetchMode.SELECT)
     @ElementCollection(fetch = FetchType.EAGER)
     @CollectionTable(name = "video_tags_kmr", joinColumns = @JoinColumn(name = "video_id"))
     @Column(name = "tag_kmr", nullable = false, length = 100)
@@ -250,8 +271,9 @@ public class Video {
 
     // ─── CKB Keywords ─────────────────────────────────────────────────────────
 
-    @BatchSize(size = 25)
+    @BatchSize(size = 100)
     @Builder.Default
+    @Fetch(FetchMode.SELECT)
     @ElementCollection(fetch = FetchType.EAGER)
     @CollectionTable(name = "video_keywords_ckb", joinColumns = @JoinColumn(name = "video_id"))
     @Column(name = "keyword_ckb", nullable = false, length = 150)
@@ -259,8 +281,9 @@ public class Video {
 
     // ─── KMR Keywords ─────────────────────────────────────────────────────────
 
-    @BatchSize(size = 25)
+    @BatchSize(size = 100)
     @Builder.Default
+    @Fetch(FetchMode.SELECT)
     @ElementCollection(fetch = FetchType.EAGER)
     @CollectionTable(name = "video_keywords_kmr", joinColumns = @JoinColumn(name = "video_id"))
     @Column(name = "keyword_kmr", nullable = false, length = 150)
