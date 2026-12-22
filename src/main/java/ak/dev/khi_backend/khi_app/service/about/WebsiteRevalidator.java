@@ -42,33 +42,49 @@ public class WebsiteRevalidator {
 
     /** Revalidate the website's "about" cache tag once the surrounding transaction has committed. */
     public void aboutChanged() {
-        if (!enabled()) return;
+        tagsChanged("about");
+    }
+
+    /**
+     * Revalidate arbitrary website cache tags once the surrounding transaction
+     * has committed — or immediately when no transaction is active. Called from
+     * the write filter so dashboard edits bust the site's data cache instantly
+     * instead of waiting out the TTL.
+     */
+    public void tagsChanged(String... tags) {
+        if (!enabled() || tags.length == 0) return;
         if (TransactionSynchronizationManager.isSynchronizationActive()) {
             TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
                 @Override
                 public void afterCommit() {
-                    send();
+                    send(tags);
                 }
             });
         } else {
-            send();
+            send(tags);
         }
     }
 
-    void send() {
+    void send(String... tags) {
         try {
+            StringBuilder body = new StringBuilder("{\"tags\":[");
+            for (int i = 0; i < tags.length; i++) {
+                if (i > 0) body.append(',');
+                body.append('"').append(tags[i]).append('"');
+            }
+            body.append("]}");
             HttpRequest request = HttpRequest.newBuilder(URI.create(url))
                     .timeout(Duration.ofSeconds(5))
                     .header("Content-Type", "application/json")
                     .header("x-revalidation-secret", secret)
-                    .POST(HttpRequest.BodyPublishers.ofString("{\"tags\":[\"about\"]}"))
+                    .POST(HttpRequest.BodyPublishers.ofString(body.toString()))
                     .build();
             CLIENT.sendAsync(request, HttpResponse.BodyHandlers.discarding()).whenComplete((res, err) -> {
-                if (err != null) log.warn("About revalidation failed: {}", err.toString());
-                else if (res.statusCode() >= 300) log.warn("About revalidation answered {}", res.statusCode());
+                if (err != null) log.warn("Revalidation failed: {}", err.toString());
+                else if (res.statusCode() >= 300) log.warn("Revalidation answered {}", res.statusCode());
             });
         } catch (RuntimeException e) {
-            log.warn("About revalidation not sent: {}", e.toString());
+            log.warn("Revalidation not sent: {}", e.toString());
         }
     }
 }
