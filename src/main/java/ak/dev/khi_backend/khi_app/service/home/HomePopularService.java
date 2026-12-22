@@ -174,6 +174,10 @@ public class HomePopularService {
             }
         }
 
+        // The regular fill is shuffled too: a pool smaller than the rail would
+        // otherwise pin the same newest-first items to the section on every
+        // load, which is exactly the staleness the feed exists to avoid.
+        Collections.shuffle(regular);
         for (T item : regular) {
             if (selected.size() >= limit) {
                 break;
