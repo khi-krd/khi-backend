@@ -40,14 +40,14 @@ import java.util.Set;
 import java.util.function.Function;
 
 /**
- * Popular-first homepage selection.
+ * Popular-only homepage selection.
  *
  * Each module's existing list service supplies the DTOs (identical shape to
  * the public listing endpoints), while the repositories supply the set of
- * {@code isPopular} ids. The popular subset is shuffled per request, so when
- * admins mark more items popular than a section can show, every load surfaces
- * a different random selection from the whole pool; remaining slots are
- * filled with regular records in the order the listings already return.
+ * {@code isPopular} ids. The feed returns ONLY flagged records, shuffled per
+ * request, so when admins mark more items popular than a section can show,
+ * every load surfaces a different random selection from the whole pool.
+ * Unflagged records never fill the rail — admins decide what is popular.
  * Never more than {@code limit} items, never a duplicate.
  */
 @Service
@@ -142,43 +142,29 @@ public class HomePopularService {
     }
 
     /**
-     * Popular-first selection: the popular subset is shuffled per request so
-     * an oversized pool rotates randomly on every load; regular records fill
-     * the remaining slots in listing order.
+     * Popular-only selection: the flagged subset is shuffled per request so
+     * an oversized pool rotates randomly on every load. Unflagged records are
+     * never added — the rail shows exactly what admins marked popular, no
+     * more and no less.
      */
     private <T> List<T> pick(List<T> all, Set<Long> popularIds,
                              Function<T, Long> id, int limit) {
-        if (limit <= 0 || all == null || all.isEmpty()) {
+        if (limit <= 0 || all == null || all.isEmpty() || popularIds.isEmpty()) {
             return List.of();
         }
 
         List<T> popular = new ArrayList<>();
-        List<T> regular = new ArrayList<>();
         for (T item : all) {
             Long itemId = id.apply(item);
-            (itemId != null && popularIds.contains(itemId) ? popular : regular).add(item);
-        }
-
-        List<T> selected = new ArrayList<>(Math.min(limit, all.size()));
-        Set<Long> seen = new LinkedHashSet<>();
-
-        if (!popular.isEmpty()) {
-            Collections.shuffle(popular);
-            for (T item : popular) {
-                if (selected.size() >= limit) {
-                    break;
-                }
-                if (seen.add(id.apply(item))) {
-                    selected.add(item);
-                }
+            if (itemId != null && popularIds.contains(itemId)) {
+                popular.add(item);
             }
         }
 
-        // The regular fill is shuffled too: a pool smaller than the rail would
-        // otherwise pin the same newest-first items to the section on every
-        // load, which is exactly the staleness the feed exists to avoid.
-        Collections.shuffle(regular);
-        for (T item : regular) {
+        Collections.shuffle(popular);
+        List<T> selected = new ArrayList<>(Math.min(limit, popular.size()));
+        Set<Long> seen = new LinkedHashSet<>();
+        for (T item : popular) {
             if (selected.size() >= limit) {
                 break;
             }
@@ -186,7 +172,6 @@ public class HomePopularService {
                 selected.add(item);
             }
         }
-
         return selected;
     }
 }
